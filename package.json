@@ -2,6 +2,7 @@
   "name": "shiban-review",
   "version": "1.10.0",
   "private": true,
+  "license": "CC0-1.0",
   "engines": {
     "node": "24.x"
   },

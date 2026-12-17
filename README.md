@@ -10,7 +10,8 @@
   <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.11.0.zip"><strong>下载 v1.11.0 源码包</strong></a> ·
   <a href="https://github.com/jeremylin20081010/shiban-review/releases">版本记录</a> ·
   <a href="https://shiban-review.onrender.com/studio/">网页版创作台</a> ·
-  <a href="STUDIO.md">网页版指南</a>
+  <a href="STUDIO.md">网页版指南</a> ·
+  <a href="LICENSE">CC0 1.0</a>
 </p>
 
 **第一次使用**请从下方安装 Chrome 插件。排版、校对和导出都可在本机完成，无需 API Key。只想试用文章 JSON 和模板设计，可以直接打开网页版。
@@ -84,3 +85,9 @@
 审稿服务由 [server.cjs](server.cjs) 提供，部署配置见 [render.yaml](render.yaml)。当前站点通过 Render 从 `main` 部署，审稿数据存入 Neon PostgreSQL。部署时在托管平台设置 `REVIEW_POSTGRES`、`DATABASE_URL` 和 `REVIEW_ADMIN`。只使用本地排版与校对时无需部署服务。
 
 </details>
+
+## 许可
+
+拾版的原创代码、文档和资源采用 [CC0 1.0 通用](LICENSE)（`CC0-1.0`）。在法律允许的范围内，权利人放弃相关著作权及邻接权。详见 [Creative Commons 中文说明](https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hans)。
+
+第三方组件及其素材仍适用各自的许可，包括 [JSZip](extension/lib/JSZip-LICENSE.txt) 和 [Lucide](extension/lib/Lucide-LICENSE.txt)。用户导入的文章、照片、模板和审稿内容不在本项目的 CC0 声明范围内。
