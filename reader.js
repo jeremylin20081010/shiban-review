@@ -13,6 +13,9 @@ function startReader(local){
     const test=document.createElement("main");
     test.style.cssText="margin:12vh auto;padding:26px;border-radius:18px;max-width:min(420px,92%);";
     test.innerHTML="<b>拾版 · 微信访问测试</b><h2>审稿页面可以打开</h2><p>当前页面没有加载任何稿件。若你是作者，请回工作台点「送审 → 测试并记住」。</p><p>若你是审核老师，请打开作者发来的完整链接，包括 # 后面的内容。</p>";
+    const studio=document.createElement("a");
+    studio.href="/studio/";studio.textContent="作者入口 · 导入推文、导出 JSON 和设计模板";
+    test.append(studio);
     document.body.replaceChildren(test);
     window.addEventListener("hashchange",()=>location.reload());
     return;

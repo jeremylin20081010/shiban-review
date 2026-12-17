@@ -29,7 +29,8 @@ async function propose(original,instruction){
   if(typeof s!=="string"||!s.trim()||s.length>12000)throw Error();
   return s.trim();
 }
-const client=fs.readFileSync(path.join(__dirname,cloud?"reader.js":"../Chrome插件/reader.js"),"utf8");
+const {serveStudio}=require("./studio.cjs");
+const client=fs.readFileSync(path.join(__dirname,"reader.js"),"utf8");
 const page='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾版 · 审阅</title><body><script src="/reader.js"></script><script src="/start.js"></script>';
 function save(name,data){
   fs.writeFileSync(name+".tmp",JSON.stringify(data),{mode:0o600});
@@ -82,6 +83,7 @@ const server=http.createServer(async(req,res)=>{
   const send=(status,obj,type)=>{res.writeHead(status,{"Content-Type":(type||"application/json")+"; charset=utf-8"});res.end(type?obj:JSON.stringify(obj))};
   const error=(status,message)=>send(status,{error:message});
   try{
+    if(serveStudio(req,res))return;
     if(req.method==="OPTIONS")return send(204,{});
     if(req.url.split("?")[0]==="/")return send(200,page,"text/html");
     if(req.url==="/reader.js"||req.url==="/start.js")return send(200,req.url==="/reader.js"?client:"startReader()","text/javascript");
