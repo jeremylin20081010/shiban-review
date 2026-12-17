@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>拾版 1.10.0 使用手册</title>
+<title>拾版 1.11.0 使用手册</title>
 <style>
 @page{size:A4;margin:0}
 *{box-sizing:border-box}html{background:#eff0f6;color:#26253b;scroll-behavior:smooth}
@@ -42,9 +42,9 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 @media screen and (max-width:820px){nav{gap:9px;position:static}.page{width:100%;padding:24px 5%;margin:10px auto;min-height:0}.cols,.links{grid-template-columns:1fr;gap:0}.flow{font-size:13px;flex-wrap:wrap}.flow span{padding:9px 4px}h1{font-size:32px}h2{font-size:25px}th,td{padding:8px 5px;overflow-wrap:anywhere}.sample div span{display:block}code{font-size:13px}header{font-size:12px}header b{font-size:14px}}
 @media print{html{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}nav{display:none}.page{margin:0;break-after:page;box-shadow:none}.page:last-child{break-after:auto}}
 </style></head><body>
-<nav><a href="#start">快速上手</a><a href="#install">安装</a><a href="#template">抓模板</a><a href="#draft">排图文</a><a href="#api">API 设置</a><a href="#report">识别结果</a><a href="#proof">校对</a><a href="#export">交付</a><a href="#review">送审</a></nav>
+<nav><a href="#start">快速上手</a><a href="#install">安装</a><a href="#template">抓模板</a><a href="#draft">排图文</a><a href="#api">API 设置</a><a href="#report">识别结果</a><a href="#proof">校对</a><a href="#export">交付</a><a href="#review">送审</a><a href="#json">文章 JSON</a><a href="#design">AI 设计</a></nav>
 <section class="page" id="start">
-<header><b>拾版　1.10.0</b><span>Windows 桌面版　/　Chrome 插件版</span></header>
+<header><b>拾版　1.11.0</b><span>Windows 桌面版　/　Chrome 插件版</span></header>
 <div class="content">
 <div class="eyebrow">秀米图文工作台</div>
 <h1>拾版使用手册</h1>
@@ -64,11 +64,12 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <a href="#template"><b>03</b>抓取模板和检查结构</a><a href="#report"><b>06</b>识别结果和接口排错</a>
 <a href="#draft"><b>04</b>导入、配图和错位处理</a><a href="#proof"><b>07</b>对照校对与报告</a>
 <a href="#export"><b>08</b>写入秀米和文件交付</a><a href="#review"><b>09</b>送审、老师改稿和链接更新</a>
+<a href="#json"><b>10</b>读取推文与 JSON</a><a href="#design"><b>11</b>用自己的模型设计模板</a>
 </div>
 <p class="muted">网页版可用顶部导航或 Ctrl+F 查找按钮名。安装包内另有自动套版演示和示例稿。</p>
 </div><footer><a href="#start">拾版使用手册　/　快速上手</a></footer></section>
 <section class="page" id="install">
-<header><b>拾版　1.10.0</b><span>准备工作　/　安装与升级</span></header>
+<header><b>拾版　1.11.0</b><span>准备工作　/　安装与升级</span></header>
 <div class="content">
 <div class="eyebrow">02　选择入口</div><h2>第一次用，先装哪个版本？</h2>
 <p class="lead">要直接读取秀米网页、定位原段落和写入编辑器，选择 Chrome 插件版。只处理本地文稿，可以直接启动桌面版。</p>
@@ -91,7 +92,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p class="muted">两个入口分别保存最后一稿，互不自动同步。移动目录、卸载插件或清理浏览器数据都可能影响本地记录。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="template">
-<header><b>拾版　1.10.0</b><span>自动排版　/　模板</span></header>
+<header><b>拾版　1.11.0</b><span>自动排版　/　模板</span></header>
 <div class="content">
 <div class="eyebrow">03　复用版式</div><h2>抓取原稿的组件与装饰</h2>
 <p class="lead">用一篇有代表性的完整预览做模板。能同时看到开篇、两三个完整小节、照片图注和署名时，程序更容易识别哪些部分需要重复。</p>
@@ -112,7 +113,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p class="muted">拾版读取网页节点和样式，不截屏。1.3 及更早版本的模板缺少完整结构，需要重新抓取。1.4 系列可先直接打开。复杂动画、受限资源、交互组件及秀米后台私有结构无法保证还原。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="draft">
-<header><b>拾版　1.10.0</b><span>自动排版　/　文案和照片</span></header>
+<header><b>拾版　1.11.0</b><span>自动排版　/　文案和照片</span></header>
 <div class="content">
 <div class="eyebrow">04　导入新稿</div><h2>让正文、配图和图注留在同一节</h2>
 <p class="lead">点「选择或拖入文稿」导入一份 .docx、.txt 或 .md，也可以点「粘贴文案与配图」。更换文稿会替换当前稿，先导出需要留存的工程。</p>
@@ -137,7 +138,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p class="muted">单份文稿上限 80 MB，单张图片上限 32 MB，一次导入合计上限 250 MB。过大图片可能压缩。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="api">
-<header><b>拾版　1.10.0</b><span>可选功能　/　连接服务</span></header>
+<header><b>拾版　1.11.0</b><span>可选功能　/　连接服务</span></header>
 <div class="content">
 <div class="eyebrow">05　使用自己的 API</div><h2>如何确认本稿真的调用了 API？</h2>
 <p class="lead">在右侧点「API 辅助识别」，或点顶部齿轮。导入文稿时默认在本地排版。要把文字交给你的模型分类，需要主动点「发送文字并识别」。</p>
@@ -161,7 +162,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p><strong>发送文字并识别</strong>　发送当前稿的文字、段号和图片位置。收到可用分类后自动重排。插件首次访问接口域名时可能需要你授权。</p></div>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="report">
-<header><b>拾版　1.10.0</b><span>可选功能　/　结果与排错</span></header>
+<header><b>拾版　1.11.0</b><span>可选功能　/　结果与排错</span></header>
 <div class="content">
 <div class="eyebrow">06　核实本稿的识别结果</div><h2>连接成功，为什么版面没变？</h2>
 <p class="lead">「已连接」说明接口返回了可用结果。判断当前文章有没有被处理，要看右侧「本稿已调用 API」和「调整」两行。下面是一次示例结果。</p>
@@ -183,7 +184,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p class="muted">密钥不会写入导出文件。只在可信设备上保存，使用该浏览器的人也能调用。更换插件目录、卸载或清除数据可能导致密钥不可用。接口不会收到照片文件、模板或校对原文。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="proof">
-<header><b>拾版　1.10.0</b><span>发布前检查　/　图文校对</span></header>
+<header><b>拾版　1.11.0</b><span>发布前检查　/　图文校对</span></header>
 <div class="content">
 <div class="eyebrow">07　对照原文</div><h2>抓取成稿，逐段找出差异</h2>
 <p class="lead">点击顶部「校对文章」。左边放准备发布的成稿，右边放审定原文。校对在本机运行，不调用配置的 API，也不会改写秀米网页。</p>
@@ -204,7 +205,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p class="muted">校对不会核实事实或读出图片里的字。每版最多 2,500 段、12 万字符。长文可分节校对。关闭整个工作台或点「清空校对」后会清除校对内容，先导出需要保存的报告。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="export">
-<header><b>拾版　1.10.0</b><span>发布前检查　/　交付与备份</span></header>
+<header><b>拾版　1.11.0</b><span>发布前检查　/　交付与备份</span></header>
 <div class="content">
 <div class="eyebrow">08　交付文件</div><h2>写入秀米之前，先留一份工程</h2>
 <p class="lead">工作台只自动保留当前入口的最后一稿。保留不同版本时，在「导出」中选择「可编辑工程」，并给文件名加上日期或版次。</p>
@@ -225,7 +226,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <p>标题与目录对应，正文留在正确的框内，图注与相应照片在一起，数字与原文一致。确认工程已备份。向他人发送工程或校对报告前，先核对其中包含的图片和原稿片段。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="review">
-<header><b>拾版　1.10.0</b><span>送审与修改　/　老师审阅</span></header>
+<header><b>拾版　1.11.0</b><span>送审与修改　/　老师审阅</span></header>
 <div class="content">
 <div class="eyebrow">09　审稿副本</div><h2>老师改完，你再统一采纳</h2>
 <p class="lead">点工作台顶部的「送审」。首次送审后请再导出可编辑工程，保留审稿关联。</p>
@@ -241,5 +242,41 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <ol><li>打开原工程，点「送审 → 刷新意见」，查看改前和改后文字。点「采纳到本稿」或「查看位置」手动修订。本稿原文发生变化时，请先核对。</li>
 <li>核对后点「更新原链接」。未采纳的改文仅保留在记录中。老师刷新即可看新版。最后由作者写入秀米，检查并手动保存。</li></ol>
 <div class="panel warn"><b>只把链接发给审核人</b>持链接者可看图文、历次意见并修改审稿副本。误发时点「停用旧链接并换新」。不要发送管理口令或密钥。</div>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="json">
+<header><b>拾版　1.11.0</b><span>文章交换　/　JSON</span></header>
+<div class="content">
+<div class="eyebrow">10　文章数据</div><h2>把一篇推文读成可以编辑的 JSON</h2>
+<p class="lead">左侧点「读取推文与 JSON」。可以先下载文章数据，确认导入后才会把工作台切到这篇新稿。</p>
+<h3>选一种来源</h3>
+<ul>
+<li>在 Chrome 打开自己有权访问的公众号文章或秀米预览页。在拾版选中对应网页，点「读取正文」。扩展读取网页节点和段落样式，不截屏。若有素材栏，请优先打开图文预览。</li>
+<li>从其他网页复制正文和图片，粘贴到文本框，点「解析内容」。也可以选择 HTML 或 JSON 文件。遇到多篇 news_item 或 articles 时，选择其中一篇。</li>
+<li>在主窗口直接拖入文章 JSON，也会先显示预览。新稿可以沿用当前模板。若文章已经带有自己的版式，默认还原文件里的模板。</li>
+</ul>
+<h3>选择交付方式</h3>
+<table><tr><th>操作</th><th>结果</th></tr>
+<tr><td>下载文章 JSON</td><td>保留网页图片地址，不下载外链照片。地址可能过期，分享前请确认链接没有私人访问参数。</td></tr>
+<tr><td>导入工作台</td><td>按显示的站点申请图片访问权限，使用 HTTPS 获取外链图片并内嵌。若遇防盗链、跳转或权限不足，保留原稿。可以下载 JSON 更换图片地址后再试。</td></tr>
+<tr><td>导出 → 文章数据</td><td>保存当前标题、段落、图注范围、内嵌图片与版式。再次导入会生成独立新稿，原审稿链接不受影响。文件上限 128 MB，最多 3000 个内容块。</td></tr>
+<tr><td>导出 → 可编辑工程</td><td>要继续更新原审稿链接，请另存 .shiban 工程。反馈 JSON 只包含审稿记录，请从送审窗口导入。</td></tr></table>
+<div class="panel"><b>与网页版交换</b>基础文章使用 shiban.article v1。网页创作台可读基础内容和 AI 设计模板。原插件另存导语、信息栏、分隔线、图注数量和抓取的组件。经网页版再次导出可能丢失这些附加信息。</div>
+<p class="muted">文章 JSON 不含设置中的 API Key、管理口令或历史批注。原网页的复杂交互、动画和背景装饰可能无法随正文导入。需要复用组件外观时，可另用「抓取模板」。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="design">
+<header><b>拾版　1.11.0</b><span>设计模板　/　使用自己的模型</span></header>
+<div class="content"><div class="eyebrow">11　AI 设计模板</div><h2>描述风格，预览后再套用</h2>
+<p class="lead">「AI 设计模板」负责整体视觉风格。「API 辅助识别」负责判断各段文字的类型。两项操作分别触发。</p>
+<ol>
+<li>在左侧点「AI 设计模板 → API 设置」。使用自己的 Chat Completions 地址、模型和 API Key。点「保存设置和密钥」。已记住的密钥可以留空沿用。更换地址后需为新地址单独配置。</li>
+<li>写出用途、色彩、标题、正文和配图要求。输入要求并配置好密钥后，点「生成预览」，核对服务域名和模型。确认后才调用，服务商可能计费。</li>
+<li>对照当前稿件检查效果。可修改描述后重新生成。关闭窗口会放弃未应用的结果。遇到无效格式、接口错误或超时，原稿不变。</li>
+<li>点「保存并套用到全文」。可在左栏重复使用，或按 Ctrl+Z 撤销。继续导入文案和配图时也可以沿用设计。</li>
+</ol>
+<div class="panel good"><b>可直接尝试的设计要求</b>请为校园科研活动报道设计模板。深蓝色编号标题，正文 16px，首行缩进两字，行距 1.85，不要正文框。照片圆角，两张并排，图注灰色小字居中，注释比正文小两号。</div>
+<h3>保存模板和迁移</h3>
+<p>预览时点「导出模板 JSON」，或套用后点左栏「导出设计模板 JSON」。该文件只含设计参数，可在「AI 设计模板 → 导入模板 JSON」中预览和复用，不调用模型。稿件中的手动微调随文章 JSON 或工程保存。</p>
+<div class="panel warn"><b>保留原来的密钥和工作台</b>升级前先导出 .shiban。把新版 extension 文件夹里的内容覆盖到原插件同一目录，在 Chrome 扩展管理页点重新加载，再关闭旧工作台并重新打开。不要卸载旧扩展。更换目录、浏览器配置或清除本地存储可能无法读取原密钥。</div>
+<p class="muted">设计请求只发送模型名、设计要求和样式规则，密钥用于接口鉴权。不要在设计要求里填入密钥或敏感信息。设计支持有限的颜色、字号、间距、分组和装饰选项，不会执行模型返回的脚本或原始 HTML。</p>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 </body></html>

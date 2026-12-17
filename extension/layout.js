@@ -133,11 +133,14 @@ function captionScope(value){
     }
   }
   const count=s.match(/^(?:以上|以下|上面|下面|上方|下方|上|下|共|这|前|后)?([一二三四五六七八九十两\d]{1,2})(?:幅|张)?(?:图|照片)/);
-  const directional=/左图.{0,95}右图|上图.{0,95}下图|左:.{0,95}右:|上:.{0,95}下:|左右两图|上下两图/.test(s);
+  const axes=s.replace(/\s+/g,"");
+  const pairedX=/左[、,和与及]?右(?:两|二|2)(?:张|幅)?(?:图|照片)/.test(axes);
+  const pairedY=/上[、,和与及]?下(?:两|二|2)(?:张|幅)?(?:图|照片)/.test(axes);
+  const directional=pairedX||pairedY||/左图.{0,95}右图|上图.{0,95}下图|左:.{0,95}右:|上:.{0,95}下:/.test(s);
   const single=/^(?:上图|下图|左图|右图|本图|此图|这张照片|最后一张|第[一二三四五六七八九十\d]+张)/.test(s);
   const before=/^(?:下图|下[一二两三四五六七八九十\d]+张?图|以下|下方|下面|[▼▽↓])/.test(s);
-  const horizontal=/左图.{0,95}右图|左:.{0,95}右:|左右两图|从左(?:至|到)右/.test(s);
-  const vertical=/上图.{0,95}下图|上:.{0,95}下:|上下两图|从上(?:至|到)下/.test(s);
+  const horizontal=pairedX||/左图.{0,95}右图|左:.{0,95}右:|左右两图|从左(?:至|到)右/.test(s);
+  const vertical=pairedY||/上图.{0,95}下图|上:.{0,95}下:|上下两图|从上(?:至|到)下/.test(s);
   const plural=/^(?:组图|图组|以上各图|以下各图|以上照片|以下照片|多图)/.test(value.trim())||/从左至右|从上至下/.test(s);
   return {refs,before,plural,horizontal,vertical,count:refs.length||(count?number(count[1]):directional?2:single?1:0)};
 }
@@ -382,6 +385,7 @@ function palette(hex,alpha){
   return "#"+hex.slice(1).match(/../g).map(p=>Math.round(parseInt(p,16)*alpha+255*(1-alpha)).toString(16).padStart(2,"0")).join("");
 }
 function styleMap(theme,options){
+  if(theme.design)return Design.styles(theme.design,options);
   const c=options.color||theme.color,soft=palette(c,.07),pale=palette(c,.21);
   let size=options.size||16,lh=options.line||1.88;
   const styles={
@@ -461,7 +465,7 @@ function inlineParts(block){
   return parts;
 }
 function uniformMode(doc,theme){
-  return !!theme.tree&&doc.options.templateMode!=="source";
+  return !!theme.design||!!theme.tree&&doc.options.templateMode!=="source";
 }
 function displayDraft(doc,theme){
   if(!uniformMode(doc,theme))return doc;
@@ -544,7 +548,7 @@ function fitReadingWidth(root,nodes,blocks,css,painted){
   }
 }
 function renderArticle(doc,theme,interactive=false){
-  if(uniformMode(doc,theme)&&typeof document!=="undefined"){
+  if(!theme.design&&uniformMode(doc,theme)&&typeof document!=="undefined"){
     const t=document.createElement("template");
     t.innerHTML=renderRaw(doc,theme,true);
     const root=t.content.firstElementChild;
@@ -606,7 +610,7 @@ function renderArticle(doc,theme,interactive=false){
 function renderRaw(doc,theme,interactive=false){
   doc=displayDraft(doc,theme);
   const groups=theme.tree?null:photoGroups(doc.blocks);
-  const s=styleMap(theme,doc.options), c=doc.options.color||theme.color,grid=theme.tree?new Map():photoRows(doc.blocks,groups);
+  const s=styleMap(theme,doc.options), c=doc.options.color||theme.color,grid=theme.tree||theme.design?new Map():photoRows(doc.blocks,groups);
   const annotation=escapeHTML(s.note.split(";").filter(p=>/^(?:font-size|color|font-family|font-style|font-weight|letter-spacing):/.test(p)).join(";"));
   const inline=b=>inlineParts(b).map(p=>p.note?'<span style="'+annotation+'">'+escapeHTML(p.text)+'</span>':escapeHTML(p.text)).join("").replaceAll("\n","<br>");
   let num=0;
@@ -614,10 +618,10 @@ function renderRaw(doc,theme,interactive=false){
   const parts=doc.blocks.map((b,i)=>{
     let prev=doc.blocks[i-1],next=doc.blocks[i+1],style=s[b.type];
     if(b.type==="image"){
-      const after=next?.type==="caption"?0:16;
+      const after=theme.design||next?.type==="caption"?0:16;
       const slot=grid.get(i);
       const tile=slot?`display:inline-block;vertical-align:top;width:${slot.width}%;margin-right:${slot.first?2:0}%;`:"";
-      const img=`<section${attr(i)} style="margin:14px 0 ${after}px;line-height:0;text-align:center;${tile}"><img src="${escapeHTML(b.src)}" alt="${escapeHTML(b.alt||"")}" style="box-sizing:border-box;width:100%;max-width:100%;height:auto;display:inline-block;${escapeHTML(style)}"></section>`;
+      const img=`<section${attr(i)} style="margin:${theme.design?0:14}px 0 ${after}px;line-height:0;text-align:center;${tile}"><img src="${escapeHTML(b.src)}" alt="${escapeHTML(b.alt||"")}" style="box-sizing:border-box;width:100%;max-width:100%;height:auto;display:inline-block;${escapeHTML(style)}"></section>`;
       if(!slot)return img;
       return slot.first?'<section style="line-height:0;font-size:0">'+img:img+'</section>';
     }
@@ -625,17 +629,19 @@ function renderRaw(doc,theme,interactive=false){
     let text=inline(b);
     if(b.type==="heading"){
       num++;
-      if(!theme.styles&&!numbered.test(b.text)&&["leaf","blue"].includes(theme.id))
+      if(!numbered.test(b.text)&&(theme.design?.heading==="number"||!theme.styles&&["leaf","blue"].includes(theme.id)))
         text=`<span${interactive?' data-proof-label="true"':''} style="font-size:16px;font-weight:700;letter-spacing:1px;color:${c};margin-right:10px">${String(num).padStart(2,"0")} /</span>`+text;
     }
     if(b.type==="meta")text=text.replace(/^(.{1,12}?[：:])/,"<strong>$1</strong>");
-    if(!theme.tree&&b.type==="credit"&&prev&&prev.type!=="credit"&&i>doc.blocks.length/2)style+=`margin-top:28px;border-top:1px solid ${palette(c,.2)};padding-top:13px;`;
+    if(!theme.design&&!theme.tree&&b.type==="credit"&&prev&&prev.type!=="credit"&&i>doc.blocks.length/2)style+=`margin-top:28px;border-top:1px solid ${palette(c,.2)};padding-top:13px;`;
+    if(b.type==="body"&&b.listItem){style+="text-indent:0;";text='<span aria-hidden="true" data-proof-label="true" style="margin-right:8px">•</span>'+text}
     if(b.bold)style+="font-weight:700;";
     if(b.align)style+="text-align:"+b.align+";";
     if(b.color)style+="color:"+b.color+";";
     if(b.size)style+="font-size:"+b.size+"px;";
     return `<p${attr(i)} style="overflow-wrap:anywhere;box-sizing:border-box;${escapeHTML(style)}">${text}</p>`;
   });
+  if(theme.design)return Design.compose(doc,theme.design,parts,groups);
   if(theme.tree)return TemplateTree.render(doc,theme,parts,inline,interactive);
   for(const g of groups.list)if(g.images.length>1){
     parts[g.start]='<section style="box-sizing:border-box;max-width:100%;break-inside:avoid;">'+parts[g.start];

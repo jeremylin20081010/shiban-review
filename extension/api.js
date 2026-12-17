@@ -75,7 +75,7 @@ const API=(()=>{
     const report=receipt(doc),failed=lastError&&lastAttempt===doc.blocks;
     const summary=$("apiSummary");
     summary.dataset.state=failed?"error":report?"ok":"local";
-    summary.textContent=state()+"\n"+(failed?"本次未应用，"+lastError+"\n":"")+(report?reportSummary(report):"本稿使用本地排版，暂无 API 识别记录");
+    summary.textContent=state()+"\n"+(failed?"本次未应用，"+lastError+"\n":"")+(report?reportSummary(report):theme().design?"已应用设计模板 · 暂无 API 分类记录":"本稿使用本地排版，暂无 API 识别记录");
     $("apiInspect").hidden=!report;
   }
   function notice(msg,kind=""){
@@ -239,5 +239,21 @@ const API=(()=>{
     if(typeof s!=="string"||!s.trim())throw Error("未收到有效改文");
     return s.trim();
   }
-  return {receipt,restoreReceipt,restoreConfig,status,revise};
+  // Template design uses only a saved endpoint and the credential bound to it.
+  // It never calls the classifier, reads the draft or writes a key.
+  function designConfig(){
+    const pair=config();
+    if(!saved||saved!==fingerprint()||entered())throw Error("请先在 API 设置保存地址、模型和密钥。");
+    return pair;
+  }
+  async function createTemplate(prompt,signal){
+    if(!prompt.trim())throw Error("请先描述你想要的排版。");
+    const {url,model}=designConfig();
+    if(ext&&!await chrome.permissions.request({origins:[url.protocol+"//"+url.hostname+"/*"]}))throw Error("未获模型接口访问权限。");
+    const key=await KeyStore.read(url.href);
+    if(!key)throw Error("这个地址没有已保存的 API Key，请先填写并保存。");
+    if(signal.aborted)throw Error("已取消设计。");
+    return ShibanArticle.design({url:url.href,model,key},prompt,fetch,signal);
+  }
+  return {receipt,restoreReceipt,restoreConfig,status,revise,designConfig,createTemplate,open};
 })();

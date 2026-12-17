@@ -20,6 +20,7 @@
   <div class="menuWrap">
     <button class="outline" id="exportBtn"><i data-icon="Download"></i>导出<i data-icon="ChevronDown"></i></button>
     <div id="exportMenu" class="menu" hidden>
+      <button data-format="json">文章数据 <small>JSON</small></button>
       <button data-format="html">离线网页 <small>HTML</small></button><button data-format="docx">带图文稿 <small>Word</small></button>
       <button data-format="zip">全部配图 <small>ZIP</small></button><button data-format="shiban">可编辑工程 <small>拾版</small></button>
     </div>
@@ -30,10 +31,13 @@
 <main>
   <aside class="left">
     <h2>导入文稿<button class="text openFile" id="openProject" title="打开 .shiban 工程">打开工程</button></h2>
-    <button class="drop" id="importBtn"><i data-icon="FileUp"></i><b>选择或拖入文稿</b><small>Word / TXT 可与多张图片一起选</small></button>
+    <button class="drop" id="importBtn"><i data-icon="FileUp"></i><b>选择或拖入文稿</b><small>Word / TXT / Markdown / JSON</small></button>
+    <button class="paster outline" id="articleBtn"><i data-icon="FileText"></i>读取推文与 JSON</button>
     <button class="paster outline" id="pasteBtn"><i data-icon="ClipboardPaste"></i>粘贴文案与配图</button>
     <hr>
     <h2>排版模板<button id="captureBtn" class="text"><i data-icon="ScanLine"></i>抓取模板</button></h2>
+    <button id="designBtn" class="paster"><i data-icon="Sparkles"></i>AI 设计模板</button>
+    <button id="exportDesign" class="text" hidden>导出设计模板 JSON</button>
     <div id="themes"></div>
     <div class="bottom"><button id="help" class="text"><i data-icon="CircleHelp"></i>使用帮助</button><span id="mode"></span></div>
   </aside>
@@ -69,9 +73,46 @@
     <button id="rerun" class="text muted"><i data-icon="RefreshCw"></i>重新识别全文</button>
   </aside>
 </main>
-<input id="uploads" hidden multiple type="file" accept=".docx,.txt,.md,.shiban,.png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
+<input id="uploads" hidden multiple type="file" accept=".docx,.txt,.md,.json,.html,.htm,.shiban,.png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
 <input id="photos" hidden multiple type="file" accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
 <input id="project" hidden type="file" accept=".shiban">
+<dialog id="articleDialog" class="feature">
+  <h3>读取推文与 JSON<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
+  <div class="extOnly">
+    <div class="pair"><select id="articleSource" aria-label="已打开的网页"></select><button id="articleRead" class="primary">读取正文</button></div>
+    <p>从打开的公众号文章或秀米页面读取文字和图片地址。优先使用图文预览页。</p>
+    <hr>
+  </div>
+  <div class="featureLine"><strong>从文件或剪贴板读取</strong><button class="text" id="articleChoose">选择 JSON / HTML</button></div>
+  <input type="file" hidden id="articleFile" accept=".json,.html,.htm">
+  <textarea id="articleRaw" rows="4" placeholder="粘贴文章 JSON、HTML 或从网页复制的图文" aria-label="文章内容"></textarea>
+  <div class="featureLine"><span id="articleKind">在本机处理，读取前不会替换当前稿。</span><button class="outline" id="articleParse">解析内容</button></div>
+  <select id="articlePick" aria-label="选择文章" hidden></select>
+  <div id="articleSummary" class="featureBox" hidden>
+    <b id="articleTitle"></b><p id="articleStats"></p>
+    <div id="articleExcerpt"></div><p id="articleImages"></p>
+    <label id="articleKeepRow" hidden><span><input type="checkbox" id="articleKeep"> 导入时沿用工作台当前模板</span></label>
+    <div class="actions"><button id="articleSave" class="outline">下载文章 JSON</button><button id="articleApply" class="primary">导入工作台</button></div>
+  </div>
+  <div class="hint" role="status" id="articleMessage"></div>
+  <a class="manual" href="manual.html#json" target="_blank" rel="noopener">查看支持的格式和图片说明</a>
+</dialog>
+<dialog id="designDialog" class="feature">
+  <h3>AI 设计模板<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
+  <div class="featureLine"><span id="designModel"></span><button id="designConfig" class="text">API 设置</button></div>
+  <label for="designBrief">希望这篇推文怎么排？</label>
+  <textarea id="designBrief" maxlength="2000" rows="4" placeholder="例如，校园科研简报。深蓝色编号标题，正文两字缩进，不加框。照片圆角、两张并排，图注用小号灰字居中。"></textarea>
+  <p>只向你保存的模型发送设计要求和样式规则。正文、图片和审稿信息留在本机。请勿在要求中填写密钥。服务商可能计费。</p>
+  <div class="featureLine"><button id="designChoose" class="outline">导入模板 JSON</button><button class="primary" id="designRun" disabled><i data-icon="Sparkles"></i>生成预览</button></div>
+  <input id="designFile" type="file" hidden accept=".json">
+  <div class="hint" role="status" id="designMessage"></div>
+  <div id="designOutput" hidden>
+    <div class="featureBox"><b id="designName"></b><div id="designColors"></div><div id="designSummary"></div></div>
+    <div id="designPreview" aria-label="当前稿套用预览"></div>
+    <div class="actions"><button id="designSave" class="outline">导出模板 JSON</button><button class="primary" id="designUse">保存并套用到全文</button></div>
+  </div>
+  <a class="manual" href="manual.html#design" target="_blank" rel="noopener">模板设计和密钥说明</a>
+</dialog>
 <dialog id="pasteDialog">
   <h3>粘贴文案与配图<button class="icon close" title="关闭"><i data-icon="X"></i></button></h3>
   <p>保留自然分段即可。图片会自动插入合适位置，也可以不加图片。</p>
@@ -139,6 +180,7 @@
 <dialog id="helpDialog">
   <h3>使用帮助<button class="icon close"><i data-icon="X"></i></button></h3>
   <a class="manual" href="manual.html" target="_blank" rel="noopener">打开完整使用手册</a>
+  <p><b>推文 JSON 与模板设计</b><br>左侧「读取推文与 JSON」可直接读取网页。点「导出 → 文章数据」保存文章。「AI 设计模板」使用你已保存的 API，写明要求后才可生成预览。</p>
   <p><b>送审与修改</b><br>点「送审」生成审稿链接，或导出离线审稿网页。老师在副本上改，你核对后采纳。手册第 9 页有操作步骤。</p>
   <p><b>导入即排版</b><br>直接拖入一份 .docx 或 .txt，可同时选择多张图片。也可以在主窗口按 Ctrl+V 粘贴纯文字，直接生成图文。新稿替换当前稿，可撤销。</p>
   <p><b>自动配图</b><br>按 Word 内嵌位置、图片标记、图注和文件名匹配图片。照片和紧随其后的图注一起移动。原图位与新文稿顺序冲突时，整组跟随对应段落。缺图会保留图注并提示，可补充图片自动匹配。</p>
@@ -150,7 +192,7 @@
 <dialog id="proof" aria-label="图文校对">
   <div class="pfBar">
     <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
-    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · 1.10.0</span><span class="fill"></span>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · 1.11.0</span><span class="fill"></span>
     <button id="pfDemo" class="text">试用示例</button>
     <button id="pfClear" class="text muted">清空校对</button>
     <button id="pfChange" class="outline" hidden>更换稿件</button>
@@ -207,7 +249,8 @@
 <div id="busy" hidden><div><span class="spin"></span><strong id="progress"></strong></div></div>
 <div id="toast" role="status" hidden></div><div id="drag" hidden>松开即自动排版</div>
 <script src="lib/jszip.min.js"></script><script src="lib/symbols.js"></script>
-<script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="connect.js"></script>
+<script src="article.js"></script><script src="design.js"></script><script src="article-io.js"></script>
+<script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="proof-ui.js"></script>
 <script src="reader.js"></script><script src="review.js"></script>
 </body></html>

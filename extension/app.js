@@ -95,6 +95,7 @@ function render(reset=false){
   $("photoStatus").textContent=shared.length+" 组照片共用图注 · "+shared.reduce((sum,g)=>sum+g.images.length,0)+" 张图片。点图注可查看对应范围。";
   $("warnings").textContent=[...doc.warnings,...(missing?[missing+" 条图注还没有配图，已保留文字。可补充图片自动匹配。"]:[]),
     ...partial.slice(0,5).map(g=>"「"+bs[g.caption].text.slice(0,16)+"」应有 "+g.scope.count+" 张，已匹配 "+g.images.length+" 张。")].join(" ");
+  $("exportDesign").hidden=!t.design;
   $("layoutInfo").hidden=!t.tree;
   $("templateChoice").hidden=!t.tree;
   $("templateMode").value=doc.options.templateMode==="source"?"source":"uniform";
@@ -130,11 +131,15 @@ function importProject(data){
   const d=data.doc,blocks=d.blocks.map(b=>{
     if(b.type==="image"){
       if(typeof b.src!=="string"||!imageURL.test(b.src))throw new Error("工程含外部图片或无效格式。");
-      return {type:"image",name:String(b.name||"图片"),src:b.src,w:clamp(+b.w||640,1,50000),h:clamp(+b.h||420,1,50000),autoPlace:b.autoPlace===true,anchored:b.anchored===true};
+      return {type:"image",name:String(b.name||"图片"),alt:typeof b.alt==="string"?b.alt.slice(0,1024):"",src:b.src,w:clamp(+b.w||640,1,50000),h:clamp(+b.h||420,1,50000),autoPlace:b.autoPlace===true,anchored:b.anchored===true};
     }
     if(!Object.hasOwn(roles,b.type)||typeof b.text!=="string")throw new Error("存在无法识别的段落。");
     const scope={};
     if(b.type==="caption")for(const k of ["manualCount","photoCount"])if(Number.isInteger(b[k])&&b[k]>0&&b[k]<=6000)scope[k]=b[k];
+    if(b.type==="heading"&&Number.isInteger(b.level)&&b.level>=1&&b.level<=6)scope.level=b.level;
+    if(b.type==="credit"&&b.byline===true)scope.byline=true;
+    if(b.type==="body"&&b.listItem===true)scope.listItem=true;
+    if(isColor(b.color))scope.color=b.color;
     return {type:b.type,text:b.text,bold:!!b.bold,align:["center","left","right","justify"].includes(b.align)?b.align:"",size:+b.size?clamp(+b.size,11,38):null,...scope};
   });
   const opts=d.options||{},options={};
@@ -152,7 +157,12 @@ function importProject(data){
   if(+opts.size)options.size=clamp(+opts.size,13,22);
   if(+opts.line)options.line=clamp(+opts.line,1.35,2.6);
   let chosen=["auto",...builtin.map(t=>t.id)].includes(d.theme)?d.theme:"auto",themes=custom;
-  if(data.theme?.styles&&isColor(data.theme.color)){
+  if(data.theme?.design){
+    const t=Design.make(data.theme.design);
+    const match=custom.find(x=>x.design&&JSON.stringify(x.design)===JSON.stringify(t.design));
+    if(!match)themes=[t,...custom];
+    chosen=(match||t).id;
+  }else if(data.theme?.styles&&isColor(data.theme.color)){
     const t={id:crypto.randomUUID(),name:String(data.theme.name).slice(0,30),styles:safeStyles(data.theme.styles),color:data.theme.color};
     t.composition=safeComposition(data.theme.composition);
     t.tree=TemplateTree.sanitize(data.theme.tree);
@@ -197,6 +207,10 @@ function pastedDraft(html){
 let pastedRows=[];
 async function processFiles(files,text="",append=false,original=[]){
   const list=Array.from(files);if(!list.length&&!text.trim())return;
+  if(list.some(f=>/\.(?:json|html?)$/i.test(f.name))){
+    if(list.length!==1)return message("每次请单独导入一份文章或模板。");
+    return ArticlePanel.openFile(list[0]);
+  }
   await busy("正在识别文稿，自动编排图文…",async()=>{
     if(list.some(f=>/\.shiban$/i.test(f.name))){
       if(list.length!==1)throw new Error("请单独打开一份拾版工程。");
@@ -328,6 +342,9 @@ async function editAction(action){
           }
           b={...b,type,text};
         }else b={type,text,...style};
+        if(type===blocks[index].type)for(const key of ["listItem","level","byline"]){
+          if(blocks[index][key]!=null)b[key]=blocks[index][key];
+        }
         if(type==="caption"){
           const original=blocks[index],manualCount=$("scopeField").hidden?0:Number($("captionRange").value);
           b.manualCount=manualCount;
@@ -356,7 +373,8 @@ for(let id of ["apply","up","down","newBlock","del"])on(id,()=>editAction(id));
 function exportFile(kind){
   return busy("正在生成文件…",async()=>{
     let data,base=title(),t=theme();
-    if(kind==="html"){
+    if(kind==="json")data=ArticleIO.file(ArticleIO.pack(doc,t));
+    else if(kind==="html"){
       data=new Blob([`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(base)}</title><body style="max-width:680px;margin:26px auto">${renderArticle(doc,t)}</body></html>`],{type:"text/html;charset=utf-8"});
     }else if(kind==="docx")data=await wordExport(doc,t);
     else if(kind==="zip"){

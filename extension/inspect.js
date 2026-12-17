@@ -1,6 +1,7 @@
 "use strict";
 // Self-contained for chrome.scripting. Only visible text, layout measurements
-// and numeric DOM paths are returned. Never copy page markup or image URLs.
+// and numeric DOM paths are returned in proof mode. The explicit article
+// importer also collects ordered image references. Never return page markup.
 function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
   const web=!given,wx=location.hostname==="mp.weixin.qq.com";
   if(web&&!wx&&!/(^|\.)xiumi\.us$/i.test(location.hostname))return null;
@@ -200,6 +201,8 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
     }
     return parts.reverse();
   };
+  const articleMode=mode==="article",assets=[];
+  let assetBytes=0,missed=0;
   const rows=[],styles=new WeakMap(),css=e=>{if(!styles.has(e))styles.set(e,getComputedStyle(e));return styles.get(e)};
   const num=s=>Math.round((parseFloat(s)||0)*100)/100;
   const font=e=>{
@@ -261,7 +264,23 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
         mode==="current"&&el.hasAttribute("data-proof-label"))return;
     const st=css(el);
     if(st.display==="none"||st.visibility==="hidden"||st.visibility==="collapse"||st.opacity==="0"||st.contentVisibility==="hidden")return;
-    if(el.tagName==="IMG"){images++;withImage=true;return}
+    if(el.tagName==="IMG"){
+      if(articleMode){
+        const box=el.getBoundingClientRect();
+        if(box.width>0&&box.height>0&&box.width<45&&box.height<45)return;
+        const ref=[el.getAttribute("data-src"),el.getAttribute("data-original"),el.currentSrc,el.getAttribute("src")].find(x=>x&&x.trim()&&!/^(?:blob:|javascript:)/i.test(x));
+        let src="";
+        if(ref)try{
+          const url=new URL(ref,document.baseURI);
+          if(!url.username&&!url.password&&(/^https?:$/.test(url.protocol)||/^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,/i.test(ref)))src=url.href;
+        }catch{}
+        if(!src){missed++;return}
+        if((assetBytes+=src.length)>18*1024*1024||assets.length>=500)throw Error("页面图片过多，请分篇读取。");
+        flush(owner);
+        assets.push({at:rows.length,src,alt:(el.alt||"").slice(0,1024),w:el.naturalWidth||Math.round(box.width),h:el.naturalHeight||Math.round(box.height)});
+      }
+      images++;withImage=true;return
+    }
     if(el.tagName==="BR"){
       if(text.trim())flush(owner);else if(trailingBreak)blanks++;
       trailingBreak=true;return;
@@ -294,7 +313,7 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
         chars-=rows.pop().text.length;
       }
     }
-    if(web&&!wx&&mode==="page"){
+    if(web&&!wx&&(mode==="page"||articleMode)){
       // Secondary guard for unusual templates whose labels are split across
       // several spans, or a resource iframe with no article on its own.
       let cards=0,fields=0;
@@ -304,6 +323,10 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
         if(/^(使用组件|使用功能|图片比例)[丨｜|：:]/.test(t))fields++;
       }
       if(cards>=2&&fields>=4)return {error:"抓取范围中仍有模板卡片，已停止校对。请点「选取正文」选择稿纸。"};
+    }
+    if(articleMode&&(rows.length||assets.length)){
+      const author=wx?(document.querySelector("#js_name")?.textContent.trim().slice(0,512)||""):"";
+      return {rows,chars,images,priority,assets,author,missed};
     }
     return rows.length?{rows,chars,images,priority}:null;
   }catch(err){return {error:err.message}}

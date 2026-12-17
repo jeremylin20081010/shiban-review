@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "拾版 · 秀米图文自动排版",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "minimum_chrome_version": "120",
-  "description": "抓取秀米图文组件，按文案自动排版、配图和校对。支持离线审阅或连接自己的审稿服务，逐段核对老师的修改。",
+  "description": "读取秀米和微信推文，导入导出文章 JSON，按要求用自己的 API 设计模板。支持自动排版、配图、校对和送审。",
   "action": {"default_title": "打开拾版工作台"},
   "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
   "background": {"service_worker": "launch.js"},
