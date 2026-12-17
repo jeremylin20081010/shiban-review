@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "拾版 · 秀米图文自动排版",
+  "version": "1.10.0",
+  "minimum_chrome_version": "120",
+  "description": "抓取秀米图文组件，按文案自动排版、配图和校对。支持离线审阅或连接自己的审稿服务，逐段核对老师的修改。",
+  "action": {"default_title": "打开拾版工作台"},
+  "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
+  "background": {"service_worker": "launch.js"},
+  "permissions": ["scripting", "storage", "clipboardWrite"],
+  "host_permissions": ["https://*.xiumi.us/*", "https://mp.weixin.qq.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
+}

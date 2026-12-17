@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'unsafe-inline';img-src 'self';connect-src 'none';base-uri 'none';form-action 'none'">
+<title>拾版 · 微信跨网送审向导</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6fa;color:#282638;font:15px/1.8 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+header,main,footer{max-width:920px;margin:auto;padding:0 24px}header{display:flex;align-items:center;gap:10px;padding-block:36px 22px}header b{font-size:21px}header span{color:#757185}header img{width:33px}button,a{color:#5944bb;font:inherit;cursor:pointer}a{text-underline-offset:4px}button{border:0;background:none}button:focus-visible,a:focus-visible{outline:3px solid #a399ec;outline-offset:3px}#reset{margin-left:auto;font-size:13px}
+main{display:grid;grid-template-columns:185px minmax(0,1fr);gap:18px}nav{display:flex;flex-direction:column;gap:6px}nav button{text-align:left;display:flex;gap:11px;align-items:center;border-radius:12px;padding:12px;color:#605e71}nav i{font:600 13px/26px system-ui;width:26px;flex:none;text-align:center;border-radius:50%;background:#e9e8ef}nav button[aria-current=step]{color:#513abd;font-weight:bold;background:#ebe9fc}nav [aria-current=step] i{background:#5a43be;color:white}
+article{padding:30px 34px 22px;border:1px solid #e3e1ed;background:#fff;border-radius:20px;box-shadow:0 4px 16px #29214207;min-height:490px;display:flex;flex-direction:column;overflow-wrap:anywhere}
+small{font-size:13px;color:#69667d}#count{font-weight:bold;color:#5c47be;letter-spacing:1px}h1{font-size:26px;margin:10px 0;line-height:1.4}p{margin:10px 0}ol{padding-left:22px}li{margin:10px 0;padding-left:3px}
+code{font:14px/1.8 Consolas,monospace;color:#443788;background:#f1effa;padding:2px 6px;border-radius:4px}.note,.ok{font-size:14px;padding:12px 16px;background:#fcf4e7;color:#835020;border-radius:10px}.ok{background:#ebf7f4;color:#176659;margin-bottom:18px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px}.primary,.go{display:inline-flex;align-items:center;justify-content:center;min-height:40px;line-height:1.5;padding:8px 16px;color:white;background:#5b46c4;border-radius:10px;text-decoration:none;font-weight:600}.go{color:#5440b4;background:#f0eefc}.end{margin-top:auto;padding-top:16px;border-top:1px solid #e9e7ee;display:flex;justify-content:space-between;gap:6px}button:disabled{opacity:.4;cursor:auto}#secret{width:100%;padding:8px;font-family:monospace}footer{font-size:13px;color:#747081;padding-block:18px 36px}footer a{color:inherit;margin-right:9px}
+@media(max-width:720px){main{display:block}header,main,footer{padding-inline:12px}header{padding-block:16px}nav{flex-direction:row;justify-content:space-between;margin:0 0 12px;gap:2px}nav button{font-size:12px;flex-direction:column;gap:3px;padding:8px 4px}article{padding:20px 15px}h1{font-size:22px}header span{font-size:13px}}
+</style>
+<header><img src="icon48.png" alt=""><b>拾版</b><span>微信跨网送审</span><button id="reset">回到第一步</button></header>
+<main>
+<nav aria-label="部署步骤"></nav>
+<article>
+<small id="count"></small>
+<section>
+<h1>新建一个 GitHub 私有仓库</h1>
+<p>首次设置在电脑完成。以后从「送审」复制链接，老师用微信打开，你的电脑可以关机。</p>
+<div class="row"><a class="go" href="https://github.com/new" target="_blank" rel="noopener">打开 GitHub 建仓页 ↗</a></div>
+<ol>
+<li>登录 GitHub。没有账号可先点 <b>Sign up</b> 注册。</li>
+<li>在 <b>Repository name</b> 填 <code>shiban-review</code>。可见性选 <b>Private</b>，打开 <b>Add README</b>。</li>
+<li>点 <b>Create repository</b>，保留这个网页。</li>
+</ol>
+<p class="ok">完成标志　仓库名旁有 Private，文件列表有 README.md。</p>
+<p class="note">只在仓库里放代码。审稿数据存在新加坡的 Neon，网页由 Render 提供。先用虚构样稿验证网络，再确认学校允许将文字和照片存放到境外服务。</p>
+</section>
+<section hidden>
+<h1>上传 4 个文件</h1>
+<ol>
+<li>在资源管理器打开解压后的「拾版 → GitHub部署」文件夹。如果单独下载了部署包，请先解压。</li>
+<li>在 GitHub 仓库点击 <b>Add file → Upload files</b>，选中下面 4 个文件拖进去。</li>
+</ol>
+<p><code>server.cjs</code>　<code>reader.js</code>　<code>package.json</code>　<code>render.yaml</code></p>
+<p>点击 <b>Commit changes</b> 提交到默认分支。不要上传 ZIP、整个文件夹、.shiban 工程或密钥。</p>
+<p class="ok">完成标志　仓库首页的文件列表中，render.yaml 与 README.md 在同一级。无需开启 GitHub Pages。</p>
+</section>
+<section hidden>
+<h1>创建免费数据库</h1>
+<p>数据库负责保存图文和批注，避免服务重启后丢稿。</p>
+<div class="row"><a class="go" href="https://console.neon.tech/" target="_blank" rel="noopener">打开 Neon ↗</a></div>
+<ol>
+<li>注册或登录，选 <b>Free</b>，新建项目 <code>shiban-review</code>。云厂商选 <b>AWS</b>，地区选 <b>Singapore</b>。</li>
+<li>在项目里点 <b>Connect</b>。保留默认数据库和角色，选择 <b>Connection string</b>。可使用带连接池的地址。</li>
+<li>保持页面打开。下一步需要把整行 <code>postgresql://…</code> 复制到 Render 的 <code>DATABASE_URL</code>。</li>
+</ol>
+<p class="ok">完成标志　能在 Connect 弹窗看到连接字符串。</p>
+<p class="note">连接字符串含密码。请勿把它发给老师、粘贴到聊天里或提交到 GitHub。</p>
+</section>
+<section hidden>
+<h1>把 GitHub 仓库接到 Render</h1>
+<div class="row"><a class="go" href="https://dashboard.render.com/" target="_blank" rel="noopener">打开 Render 控制台 ↗</a></div>
+<ol>
+<li>登录后点 <b>New → Blueprint</b>。连接 GitHub，只授权 <code>shiban-review</code> 仓库，点旁边的 <b>Connect</b>。</li>
+<li>Blueprint 名称填 <code>shiban-review</code>，分支选 <code>main</code>，文件位置保留 <code>render.yaml</code>。</li>
+<li><code>DATABASE_URL</code> 粘贴 Neon 的完整连接字符串。<br><code>REVIEW_ADMIN</code> 填下面生成的独立管理口令，另外存进自己的密码管理器，下一步还要用。</li>
+</ol>
+<div class="row"><button class="go" id="make">在本机生成管理口令</button><button id="copy" hidden>复制口令</button><span id="result" role="status"></span></div>
+<input id="secret" type="password" readonly hidden aria-label="管理口令" autocomplete="off">
+<p>核对只创建 1 个 <b>Free</b> 网页服务，地区为 Singapore。点 <b>Deploy Blueprint</b>。若出现收费方案或付款提示，请先停下核对，勿开通付费资源。</p>
+<p class="ok">完成标志　服务显示 Live。点服务名，复制完整的 https://…onrender.com 地址。口令仅在当前页面保留，关闭或刷新会丢失。</p>
+</section>
+<section hidden>
+<h1>用手机流量验证，再发给老师</h1>
+<ol>
+<li>先把 Render 服务的根地址发给自己的微信文件传输助手。手机关闭 Wi-Fi，用流量在微信中打开。看到「审稿页面可以打开」说明当前网络能访问网页。</li>
+<li>在拾版顶部点「送审」，填同一个根地址和 <code>REVIEW_ADMIN</code>，点「测试并记住」。提示「已连接云端数据库」后，先用示例稿点「生成审稿链接」。</li>
+<li>点「复制链接」，将包含 <code>#</code> 后整段的链接发给自己。用手机写一条批注，回工作台「刷新意见」验证。首次送审后再导出一次 .shiban 工程。</li>
+<li>正式稿只发给审核老师。之后点「更新原链接」即可，老师能直接改审稿副本。需要撤回链接时，展开「链接管理与离线审阅」。</li>
+</ol>
+<p class="ok">完成标志　微信打开同一链接可以读到新版，工作台能读到手机发回的批注。</p>
+<p class="note">免费服务闲置 15 分钟会休眠，首次打开可能要等约一分钟。若微信提示拦截或一直打不开，请不要发送正式稿。换用校内认可的可公网访问域名或离线审阅。服务或数据库超出免费额度也可能暂停。</p>
+</section>
+<div class="end"><button id="prev">上一步</button><button id="next" class="primary">下一步</button></div>
+</article>
+</main>
+<footer>向导只在本机记录当前步骤。稿件和学校资料请勿放入仓库。<br>
+官方说明　<a href="https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository" target="_blank" rel="noopener">GitHub 文件上传</a>
+<a href="https://neon.com/docs/connect/connect-from-any-app" target="_blank" rel="noopener">Neon 连接</a>
+<a href="https://render.com/docs/infrastructure-as-code" target="_blank" rel="noopener">Render Blueprint</a>
+<a href="https://render.com/docs/free" target="_blank" rel="noopener">免费服务限制</a>
+</footer>
+<script src="deploy.js"></script>
+</html>

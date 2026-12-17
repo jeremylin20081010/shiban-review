@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾版 1.10.0 使用手册</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}html{background:#eff0f6;color:#26253b;scroll-behavior:smooth}
+body{margin:0;font:14.6px/1.63 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;counter-reset:pageNum}
+a{color:#5744b8;text-decoration:none}a:hover{text-decoration:underline}
+nav{position:sticky;top:0;background:#25233c;z-index:1;display:flex;justify-content:center;gap:22px;padding:12px 15px;font-size:14px;flex-wrap:wrap}nav a{color:white}
+.page{width:210mm;min-height:296.5mm;margin:22px auto;background:#fff;padding:13mm 15mm 12mm;position:relative;counter-increment:pageNum;scroll-margin-top:74px;box-shadow:0 4px 20px #2222540c;display:flex;flex-direction:column}
+header,footer{display:flex;justify-content:space-between;align-items:center;color:#696b82;font-size:13px}
+header{border-bottom:1px solid #e6e4f1;padding-bottom:13px;margin-bottom:17px}
+header b{font-size:16px;color:#5141ae;letter-spacing:.5px}
+header b:before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;background:#7260ce;box-shadow:4px 4px #d2cafb;margin-right:11px;vertical-align:2px}
+footer{margin-top:auto;padding-top:13px;border-top:1px solid #e6e4f1}
+footer:after{content:counter(pageNum,decimal-leading-zero)"   /   09";color:#5241ad;font-weight:600;letter-spacing:1px}
+h1,h2,h3,p{margin:0}h1{font-size:39px;line-height:1.4;margin:5px 0 8px}
+h2{font-size:29px;line-height:1.4;margin:5px 0 10px}
+h3{font-size:18px;line-height:1.55;margin:16px 0 6px}
+p{margin:4px 0 8px}strong{font-weight:700}.eyebrow{font-size:13px;letter-spacing:1.5px;font-weight:bold;color:#5944be}
+.lead{font-size:16px;color:#55566a;line-height:1.68;margin-bottom:12px}
+.panel{margin:12px 0 10px;padding:13px 17px;background:#f2f0fc;border-radius:8px;color:#332b5c}
+.panel>b{color:#5142aa;display:block;margin-bottom:4px}.panel p:last-child{margin-bottom:0}
+.good{background:#edf7f4;color:#21493e}.good>b{color:#14674e}
+.warn{background:#fff5e8;color:#654b31}.warn>b{color:#8d501f}
+.flow{display:flex;gap:8px;align-items:center;margin:17px 0 16px;justify-content:space-between;font-size:15px;font-weight:bold;color:#523eac}
+.flow span{padding:13px 12px;flex:auto;text-align:center;background:#f2f0fd;border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.58;margin:9px 0 13px}
+th,td{text-align:left;vertical-align:top;padding:8px 11px;border-bottom:1px solid #e8e8f1}
+th{background:#f3f3fa;font-size:13px;color:#53546d}td:first-child{color:#353053;font-weight:600;width:26%}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}.cols .panel{margin:6px 0 10px}
+ol,ul{padding:0 0 0 22px;margin:5px 0 9px}li{padding-left:3px;margin:7px 0}li::marker{font-weight:bold;color:#5c4ac1}
+code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background:#f3f2fa;border-radius:4px;padding:2px 4px;overflow-wrap:anywhere}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:0 26px;margin:5px 0 10px}
+.links a{border-bottom:1px solid #e7e5f0;padding:11px 0;font-size:15px}.links b{margin-right:10px;font-family:Consolas}
+.mock{border:1px solid #ddd9f2;border-radius:10px;padding:13px 17px;margin:8px 0 5px}
+.mock strong{color:#176451;font-size:16px}.mock small{float:right;color:#686580}.muted{font-size:13px;color:#666981}
+.content{margin-bottom:17px}
+.sample{font-size:15px;border-left:3px solid #9382d8;padding:8px 16px;background:#f9f9fc;line-height:1.9;margin:12px 0}
+.sample div span{display:inline-block;width:90px;color:#5c4aab;font-size:13px}
+@media screen and (max-width:820px){nav{gap:9px;position:static}.page{width:100%;padding:24px 5%;margin:10px auto;min-height:0}.cols,.links{grid-template-columns:1fr;gap:0}.flow{font-size:13px;flex-wrap:wrap}.flow span{padding:9px 4px}h1{font-size:32px}h2{font-size:25px}th,td{padding:8px 5px;overflow-wrap:anywhere}.sample div span{display:block}code{font-size:13px}header{font-size:12px}header b{font-size:14px}}
+@media print{html{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}nav{display:none}.page{margin:0;break-after:page;box-shadow:none}.page:last-child{break-after:auto}}
+</style></head><body>
+<nav><a href="#start">快速上手</a><a href="#install">安装</a><a href="#template">抓模板</a><a href="#draft">排图文</a><a href="#api">API 设置</a><a href="#report">识别结果</a><a href="#proof">校对</a><a href="#export">交付</a><a href="#review">送审</a></nav>
+<section class="page" id="start">
+<header><b>拾版　1.10.0</b><span>Windows 桌面版　/　Chrome 插件版</span></header>
+<div class="content">
+<div class="eyebrow">秀米图文工作台</div>
+<h1>拾版使用手册</h1>
+<p class="lead">把原稿的排版用在新文章上。先让拾版自动排出整篇，再核对小标题、配图和图注。使用自己的 API 是可选步骤。</p>
+<div class="flow"><span>抓取模板</span>→<span>导入文稿</span>→<span>核对成稿</span>→<span>写入秀米</span></div>
+<h3>第一篇图文怎么做</h3>
+<ol>
+<li>在 Chrome 打开已加载完整的秀米图文预览。点拾版插件图标，在左侧选择「抓取模板」→「自动提取全篇」→「保存并自动套用」。</li>
+<li>把 Word 文稿拖进工作台。文案和照片分开存放时，可一起选中导入。新稿会自动替换示例，并按小节复用模板。</li>
+<li>看右侧「文章目录」，确认小标题数量和顺序。切到「手机」检查标题是否在正文框上方、照片是否紧挨图注，再点「校对文章」对照原文。</li>
+<li>用「导出」备份可编辑工程。在秀米打开一篇空白图文，回到工作台点「写入秀米」，插入后在秀米预览、核对并保存。</li>
+</ol>
+<div class="panel good"><b>想知道 API 有没有用到这篇稿？</b>看右侧「API 辅助识别」。出现「本稿已调用 API」和有效分类段数，才表示拾版已收到本稿可用的分类。点击「查看逐段结果」能看到哪些段落被调整。保存设置、测试连接均不会发送本稿。</div>
+<h3>按任务查阅</h3>
+<div class="links">
+<a href="#install"><b>02</b>安装、升级和备份</a><a href="#api"><b>05</b>填写 API 并验证连接</a>
+<a href="#template"><b>03</b>抓取模板和检查结构</a><a href="#report"><b>06</b>识别结果和接口排错</a>
+<a href="#draft"><b>04</b>导入、配图和错位处理</a><a href="#proof"><b>07</b>对照校对与报告</a>
+<a href="#export"><b>08</b>写入秀米和文件交付</a><a href="#review"><b>09</b>送审、老师改稿和链接更新</a>
+</div>
+<p class="muted">网页版可用顶部导航或 Ctrl+F 查找按钮名。安装包内另有自动套版演示和示例稿。</p>
+</div><footer><a href="#start">拾版使用手册　/　快速上手</a></footer></section>
+<section class="page" id="install">
+<header><b>拾版　1.10.0</b><span>准备工作　/　安装与升级</span></header>
+<div class="content">
+<div class="eyebrow">02　选择入口</div><h2>第一次用，先装哪个版本？</h2>
+<p class="lead">要直接读取秀米网页、定位原段落和写入编辑器，选择 Chrome 插件版。只处理本地文稿，可以直接启动桌面版。</p>
+<table><thead><tr><th>功能</th><th>Chrome 插件版</th><th>Windows 桌面版</th></tr></thead><tbody>
+<tr><td>启动</td><td>点浏览器工具栏的拾版图标</td><td>双击「拾版.exe」</td></tr>
+<tr><td>获取模板</td><td>选择已打开的网页、输入链接或粘贴富文本</td><td>粘贴已复制的富文本，部分样式可能丢失</td></tr>
+<tr><td>导入与校对</td><td>本地文件、当前成稿、粘贴内容及网页</td><td>本地文件、当前成稿及粘贴内容</td></tr>
+<tr><td>交给秀米</td><td>整篇插入、复制或导出</td><td>复制图文或导出文件</td></tr>
+</tbody></table>
+<h3>安装 Chrome 插件</h3>
+<ol>
+<li>完整解压安装包，把「拾版」放在准备长期使用的目录。使用 Chrome 120 或更高版本。</li>
+<li>在地址栏输入 <code>chrome://extensions/</code>。打开「开发者模式」，点「加载已解压的扩展程序」。</li>
+<li>选中「拾版」里面的 <strong>Chrome插件</strong> 文件夹。打开该目录应能看到 <code>manifest.json</code>。通过 Chrome 拼图菜单固定拾版图标。</li>
+<li>从秀米页点插件图标，查看工作台左下角的「Chrome 插件版」。再次点图标会切回已打开的工作台。</li>
+</ol>
+<h3>启动桌面版</h3>
+<p>「拾版.exe」使用本机 Chrome 打开本地工作台。请保留同目录下的「Chrome插件」文件夹。也可以用 Chrome 直接打开其中的 <code>index.html</code>。</p>
+<div class="panel warn"><b>升级前先备份</b>在原工作台点「导出」→「可编辑工程」，保留 .shiban 文件。原目录已更新时，在扩展程序页点拾版的刷新图标，关闭旧工作台并重新打开。换了目录时，请加载新版文件夹，再点「打开工程」。在「校对文章」顶部可确认版本号。</div>
+<p class="muted">两个入口分别保存最后一稿，互不自动同步。移动目录、卸载插件或清理浏览器数据都可能影响本地记录。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="template">
+<header><b>拾版　1.10.0</b><span>自动排版　/　模板</span></header>
+<div class="content">
+<div class="eyebrow">03　复用版式</div><h2>抓取原稿的组件与装饰</h2>
+<p class="lead">用一篇有代表性的完整预览做模板。能同时看到开篇、两三个完整小节、照片图注和署名时，程序更容易识别哪些部分需要重复。</p>
+<h3>抓取和套用</h3>
+<ol>
+<li>在 Chrome 打开自己有权使用的秀米编辑页、预览页或微信推文，等待文字和图片加载。优先使用没有素材侧栏的预览页。</li>
+<li>点「抓取模板」，确认「网页来源」，再点「自动提取全篇」。有预览链接时，也可以粘贴 HTTPS 链接，点「打开并提取」。</li>
+<li>看「当前稿套版预览」。先导入文案可以直接看到这篇稿的效果。尚未导入时，预览里显示的是工作台当前的示例或旧稿。</li>
+<li>填写模板名称，点「保存并自动套用」。后续文稿继续沿用它。左侧「智能匹配」会恢复按文稿内容选择内置模板。</li>
+</ol>
+<h3>怎样判断结构抓对了</h3>
+<table><thead><tr><th>要看哪里</th><th>核对方法</th></tr></thead><tbody>
+<tr><td>套版方式</td><td>默认「全文统一同类样式」。统一标题和正文框，合并多余空白。通常节前留 24 像素，节后和图文块间留 16 像素。切换「保留原模板的变化」可沿用原间距。</td></tr>
+<tr><td>标题与外框</td><td>对照不同小节的标题装饰、正文边距和缩进。多段连续正文可共用一个框。图注、注释和署名各自沿用对应样式。</td></tr>
+<tr><td>照片与装饰</td><td>对照图位数和实际照片数。查看标题小图是否保留、旧照片是否已换出。若提示装饰无法读取，优先换到加载完整的预览页。</td></tr>
+</tbody></table>
+<div class="panel"><b>若混入素材栏、工具条或空白区域</b>点「框选范围」，移到稿纸上，用 ↑ 扩大、↓ 缩小范围，单击确认，Esc 取消。桌面版可在原预览页复制完整图文，粘贴到「抓取模板」里的富文本区域。</div>
+<p class="muted">拾版读取网页节点和样式，不截屏。1.3 及更早版本的模板缺少完整结构，需要重新抓取。1.4 系列可先直接打开。复杂动画、受限资源、交互组件及秀米后台私有结构无法保证还原。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="draft">
+<header><b>拾版　1.10.0</b><span>自动排版　/　文案和照片</span></header>
+<div class="content">
+<div class="eyebrow">04　导入新稿</div><h2>让正文、配图和图注留在同一节</h2>
+<p class="lead">点「选择或拖入文稿」导入一份 .docx、.txt 或 .md，也可以点「粘贴文案与配图」。更换文稿会替换当前稿，先导出需要留存的工程。</p>
+<h3>三种常见的来稿方式</h3>
+<ul>
+<li><strong>带图片的 Word</strong>　直接导入 .docx。内嵌图片按文稿顺序读取，浮动图片按锚点处理。旧 .doc 需另存。表格会转成段落，页眉、页脚和复杂公式不在支持范围内。</li>
+<li><strong>文字加散图</strong>　把一份文稿和多张图片同时拖入。优先匹配图片标记、图号和描述性文件名，其余按文件名自然排序，结合模板图位分配。</li>
+<li><strong>后补照片</strong>　点「补充图片并自动配图」。散图可在本机辅助比较相机编号、画幅和色彩，不识别人物与事件。照片不发给模型。</li>
+</ul>
+<h3>可直接识别的来稿示例</h3>
+<div class="sample">
+<div><span>小标题</span>同学相长 交流求索方向</div>
+<div><span>正文</span>在互动交流环节，同学们结合自身学习与成长中的困惑主动提问。</div>
+<div><span>配图</span>【图片1】</div>
+<div><span>配图</span>【图片2】</div>
+<div><span>图注</span>图1至图2　同学们与嘉宾交流</div>
+<div><span>注释</span>注：发言内容根据现场记录整理。</div>
+</div>
+<p>左列为说明，导入时只需要右列。标记是可选的。Word 标题、独立成行的小标题和 Markdown 的 <code>## 小标题</code> 都能提供分节线索。</p>
+<div class="panel good"><b>一条说明对应几张照片？</b>连续照片后只有一条说明，程序会结合图号、位置和文件名判断。「图1至图3」对应三张，「图2」只对应一张。共用图注时，在同一组件内增减照片，图注保留一次。遇到正文、小标题或独立图注会分组。右栏显示组数，点图注可核对或改正范围。</div>
+<p>统一模式下，修改字号、对齐或加粗会同步到全文同类段落。文字只改当前段。点照片或图注可成组移动。Ctrl+Z 撤销，Ctrl+Y 重做。右侧「微调整体样式」可改主题色、正文字号和行距。</p>
+<p class="muted">单份文稿上限 80 MB，单张图片上限 32 MB，一次导入合计上限 250 MB。过大图片可能压缩。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="api">
+<header><b>拾版　1.10.0</b><span>可选功能　/　连接服务</span></header>
+<div class="content">
+<div class="eyebrow">05　使用自己的 API</div><h2>如何确认本稿真的调用了 API？</h2>
+<p class="lead">在右侧点「API 辅助识别」，或点顶部齿轮。导入文稿时默认在本地排版。要把文字交给你的模型分类，需要主动点「发送文字并识别」。</p>
+<h3>填好这三项</h3>
+<table><thead><tr><th>字段</th><th>填写方式</th></tr></thead><tbody>
+<tr><td>接口地址</td><td>填写兼容 Chat Completions 的地址。确认下方「实际请求地址」与服务商给出的路径一致。网址里不要附带密钥、用户名或查询参数。</td></tr>
+<tr><td>模型名称</td><td>填写账号能调用的模型 ID。以服务商给出的完整 ID 为准，注意大小写和版本后缀。</td></tr>
+<tr><td>API Key</td><td>从 1.5 或更早版本升级时请填一次。出现「密钥已记住」即可留空沿用。更换模型不影响密钥。「重填地址」保留已存密钥，切回原接口后可继续用。</td></tr>
+</tbody></table>
+<h3>地址怎么补全</h3>
+<p class="muted">以下域名仅用于说明格式，请替换成你自己的服务地址。已知完整路径时直接填全最可靠。</p>
+<table><thead><tr><th style="width:43%">你填写的地址</th><th>实际请求地址</th></tr></thead><tbody>
+<tr><td>https://api.example.com</td><td>https://api.example.com/v1/chat/completions</td></tr>
+<tr><td>https://api.example.com/v1</td><td>https://api.example.com/v1/chat/completions</td></tr>
+<tr><td>http://127.0.0.1:8000/v1</td><td>http://127.0.0.1:8000/v1/chat/completions</td></tr>
+</tbody></table>
+<p>完整的 <code>/chat/completions</code> 路径不会重复拼接。自定义前缀只会追加 <code>/chat/completions</code>。远程接口须使用 HTTPS，本机 HTTP 仅限 localhost 和 127.0.0.1。</p>
+<div class="panel"><b>三个按钮的区别</b>
+<p><strong>保存设置和密钥</strong>　不发请求。密钥按实际请求地址加密保存在本机，输入新值并保存可替换。测试通过或识别成功后也会保存。</p>
+<p><strong>测试连接</strong>　向指定模型发送两段固定示例，验证能否返回有效分类。可能计费，不发送稿件。</p>
+<p><strong>发送文字并识别</strong>　发送当前稿的文字、段号和图片位置。收到可用分类后自动重排。插件首次访问接口域名时可能需要你授权。</p></div>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="report">
+<header><b>拾版　1.10.0</b><span>可选功能　/　结果与排错</span></header>
+<div class="content">
+<div class="eyebrow">06　核实本稿的识别结果</div><h2>连接成功，为什么版面没变？</h2>
+<p class="lead">「已连接」说明接口返回了可用结果。判断当前文章有没有被处理，要看右侧「本稿已调用 API」和「调整」两行。下面是一次示例结果。</p>
+<div class="mock"><small>示例数据</small><strong>本稿已调用 API · 有效分类 6/6 段</strong><br>调整 1 段 · 一致 2 段 · 保留 3 段</div>
+<ul>
+<li><strong>调整</strong>　已按建议改变类别，随后自动套版。例如「正文 → 小标题」会影响分节。若调整为 0 段，表示本次没有改动段落类型。</li>
+<li><strong>一致</strong>　模型与本地判断相同。<strong>保留</strong>　保护原稿里的图注、注释或明确标题，或这一段没有收到有效分类。点「查看逐段结果」可核对原因。</li>
+<li>本地最后一稿可恢复识别记录。新导入的稿件和重新打开的工程不继承这份记录。若显示「暂无 API 识别记录」，无法据此判断旧版本曾经是否调用。</li>
+</ul>
+<h3>按提示排查</h3>
+<table><thead><tr><th>看到的情况</th><th>下一步</th></tr></thead><tbody>
+<tr><td>需填写密钥</td><td>确认仍在同一 Chrome 用户、同一入口和同一实际请求地址。桌面版与插件版分别保存。刷新后看到「密钥已记住」即可直接测试。</td></tr>
+<tr><td>HTTP 401 / 403</td><td>确认密钥有效，账号有使用该模型的权限。不要把密钥贴到地址栏，也不要随故障描述发送密钥。</td></tr>
+<tr><td>HTTP 400 / 404 / 405</td><td>检查实际地址、接口类型、模型 ID。请使用兼容的 Chat Completions 路径。Responses 和 Messages 路径不能直接替用。</td></tr>
+<tr><td>HTTP 429 / 超时</td><td>核对额度和请求频率。55 秒内未完成会提示超时，先查看服务端记录，再决定是否重试。</td></tr>
+<tr><td>无法连接</td><td>检查服务是否启动、端口和网络。桌面版受跨域设置影响时可改用插件版，并核对域名授权。</td></tr>
+<tr><td>返回格式或段号无效</td><td>需要模型按原段号返回分类 JSON。返回截断、格式错误或完全没有有效分类时，保留原稿。文字与段号序列化后不得超过 55,000 字符。</td></tr>
+</tbody></table>
+<p class="muted">密钥不会写入导出文件。只在可信设备上保存，使用该浏览器的人也能调用。更换插件目录、卸载或清除数据可能导致密钥不可用。接口不会收到照片文件、模板或校对原文。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="proof">
+<header><b>拾版　1.10.0</b><span>发布前检查　/　图文校对</span></header>
+<div class="content">
+<div class="eyebrow">07　对照原文</div><h2>抓取成稿，逐段找出差异</h2>
+<p class="lead">点击顶部「校对文章」。左边放准备发布的成稿，右边放审定原文。校对在本机运行，不调用配置的 API，也不会改写秀米网页。</p>
+<h3>取得两个正确的版本</h3>
+<ol>
+<li>还没写入秀米时，左侧点「用当前成稿」。已经写入时，在插件中选对应网页，点「抓取整篇文章」或用预览链接「按链接抓取」。也可粘贴带格式的成稿。</li>
+<li>核对首段、末段和段落数。若出现「推荐模板」「使用组件」等无关内容，点「选取正文」或「重选正文」，只选择稿纸区域。用 ↑ 或 ↓ 调整范围。</li>
+<li>在右侧粘贴原文，或点「导入原文」选择 Word、TXT、Markdown 文件。尽量保留原文标题、图注和署名。两份内容齐备后会自动开始，也可以点「开始校对」。</li>
+<li>缺少原文时点「不对照原文」，只能检查成稿自身的标点和排版。没有格式信息的纯文字无法用来判断实际字体、字号。</li>
+</ol>
+<h3>看懂三类结果</h3>
+<table><thead><tr><th>类别</th><th>重点检查</th></tr></thead><tbody>
+<tr><td>文案</td><td>漏字、数字变化、新增或遗漏段落、调序、拆分和合并。若原文未包含署名或导语，成稿可能提示多出一段。</td></tr>
+<tr><td>标点</td><td>中英文符号混用、引号或括号不成对、连续标点。网址、邮箱和小数等有特殊用法，结合上下文复核。</td></tr>
+<tr><td>排版</td><td>同类段落之间的字体、字号、颜色、对齐、行距、缩进和留白，以及段内混用。注释和图注可以比正文更小、更浅。</td></tr>
+</tbody></table>
+<div class="panel good"><b>定位、忽略和导出</b>点击提示卡查看对应段落。网页来源可点「定位到网页」。有意保留的差异点「忽略」，可在「已忽略」中恢复。修改后重新抓取会重置忽略记录。「导出报告」生成可打印的 HTML，含未忽略的问题和对应文稿片段。</div>
+<p class="muted">校对不会核实事实或读出图片里的字。每版最多 2,500 段、12 万字符。长文可分节校对。关闭整个工作台或点「清空校对」后会清除校对内容，先导出需要保存的报告。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="export">
+<header><b>拾版　1.10.0</b><span>发布前检查　/　交付与备份</span></header>
+<div class="content">
+<div class="eyebrow">08　交付文件</div><h2>写入秀米之前，先留一份工程</h2>
+<p class="lead">工作台只自动保留当前入口的最后一稿。保留不同版本时，在「导出」中选择「可编辑工程」，并给文件名加上日期或版次。</p>
+<table><thead><tr><th>导出选项</th><th>适合什么用途</th></tr></thead><tbody>
+<tr><td>可编辑工程<br>.shiban</td><td>包含当前文稿、图片、正在使用的自定义模板和样式设置。可用「打开工程」继续编辑或在两个入口之间转移。不会携带 API 密钥。</td></tr>
+<tr><td>离线网页 HTML</td><td>在浏览器中核对成稿的外框、标题、装饰和图文位置，适合交给同事预览。</td></tr>
+<tr><td>带图文稿 Word</td><td>保留文字、基本层级和配图。复杂装饰、弧线和图文列可能简化。图注会尽量与照片保持同页。</td></tr>
+<tr><td>全部配图 ZIP</td><td>按稿件顺序导出配图，便于上传到秀米图库。网页模板中的装饰不作为正文照片导出。</td></tr>
+</tbody></table>
+<h3>在秀米插入一整篇</h3>
+<ol>
+<li>打开空白秀米图文或副本，在正文里点一下。回拾版点「写入秀米」，确认目标标签页，再点「整篇插入光标处」。</li>
+<li>如果提示定位光标，在空白正文点一下，或按 Esc 取消。出现「没有确认图文完整写入」时，先检查目标页，避免重复插入。</li>
+<li>在秀米预览核对标题、外框、照片和图注。手动保存后刷新，再检查图片能否正常显示。拾版不会自动保存或发布秀米文章。</li>
+</ol>
+<div class="panel warn"><b>工作台正常，写入后变样</b>先对照离线 HTML，确认问题发生在哪一步。秀米可能过滤粘贴的样式或本地图片。可改用「复制图文」粘贴，或导出 Word 后再导入秀米。图片无法保留时，导出配图 ZIP 后上传图库。</div>
+<h3>交付前最后看一遍</h3>
+<p>标题与目录对应，正文留在正确的框内，图注与相应照片在一起，数字与原文一致。确认工程已备份。向他人发送工程或校对报告前，先核对其中包含的图片和原稿片段。</p>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+<section class="page" id="review">
+<header><b>拾版　1.10.0</b><span>送审与修改　/　老师审阅</span></header>
+<div class="content">
+<div class="eyebrow">09　审稿副本</div><h2>老师改完，你再统一采纳</h2>
+<p class="lead">点工作台顶部的「送审」。首次送审后请再导出可编辑工程，保留审稿关联。</p>
+<table><thead><tr><th>使用场景</th><th>怎么交给老师</th></tr></thead><tbody>
+<tr><td>微信跨网送审</td><td>点「设置审稿服务 → 打开跨网部署向导」。按步骤连接 GitHub、Neon 和 Render。先用手机流量在微信测试根地址。工作台填地址和管理口令，点「测试并记住」。之后点「生成审稿链接 → 复制链接」。</td></tr>
+<tr><td>离线发文件</td><td>展开「链接管理与离线审阅」，导出 HTML 给老师用电脑浏览器打开。老师关闭页面前要在文末下载反馈文件。你在同一工程导入回传的 JSON。</td></tr>
+<tr><td>可信局域网</td><td>启动「审稿服务」中的「启动审稿.cmd」，填 http://127.0.0.1:8787 和服务窗口的口令。需要 Node.js 20 以上，保持电脑和服务运行。局域网 HTTP 为明文。</td></tr>
+</tbody></table>
+<h3>老师如何修改</h3>
+<p>点照片或文字批注，也可写「全文意见」。选「载入原文修改」后编辑并保存，文末可还原。核对后点「审核通过」。若提示有更新，先复制好意见，刷新后再提交。</p>
+<div class="panel"><b>AI 拟改需要谁确认？</b>默认由老师写要求，作者在工作台确认后将这一段和要求发给自己设置的模型。若另行配置了服务端模型，作者可逐稿授权「立即拟改」，由老师查看建议并保存。模型调用可能计费。浏览器里的 API Key 不会发到审稿服务。</div>
+<h3>改好以后仍用同一链接</h3>
+<ol><li>打开原工程，点「送审 → 刷新意见」，查看改前和改后文字。点「采纳到本稿」或「查看位置」手动修订。本稿原文发生变化时，请先核对。</li>
+<li>核对后点「更新原链接」。未采纳的改文仅保留在记录中。老师刷新即可看新版。最后由作者写入秀米，检查并手动保存。</li></ol>
+<div class="panel warn"><b>只把链接发给审核人</b>持链接者可看图文、历次意见并修改审稿副本。误发时点「停用旧链接并换新」。不要发送管理口令或密钥。</div>
+</div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
+</body></html>

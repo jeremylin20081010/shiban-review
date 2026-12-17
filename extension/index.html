@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<title>拾版 · 图文自动排版</title>
+<link rel="icon" href="icon32.png"><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="proof.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img width="34" height="34" src="icon48.png" alt="">拾版</div><span class="tagline">图文工作台</span>
+  <span class="saved" id="saved">本地模式</span><span class="fill"></span>
+  <button class="icon" id="undo" title="撤销 Ctrl+Z" disabled><i data-icon="Undo2"></i></button>
+  <button class="icon" id="redo" title="重做 Ctrl+Y" disabled><i data-icon="Redo2"></i></button>
+  <button class="icon" id="settings" title="设置与可选 API"><i data-icon="Settings"></i></button>
+  <span class="sep"></span>
+  <button id="proofBtn"><i data-icon="CheckCheck"></i>校对文章</button>
+  <button id="reviewBtn" class="outline">送审</button>
+  <div class="menuWrap">
+    <button class="outline" id="exportBtn"><i data-icon="Download"></i>导出<i data-icon="ChevronDown"></i></button>
+    <div id="exportMenu" class="menu" hidden>
+      <button data-format="html">离线网页 <small>HTML</small></button><button data-format="docx">带图文稿 <small>Word</small></button>
+      <button data-format="zip">全部配图 <small>ZIP</small></button><button data-format="shiban">可编辑工程 <small>拾版</small></button>
+    </div>
+  </div>
+  <button id="copyBtn" class="outline"><i data-icon="Copy"></i>复制图文</button>
+  <button id="sendBtn" class="primary"><i data-icon="Send"></i>写入秀米</button>
+</header>
+<main>
+  <aside class="left">
+    <h2>导入文稿<button class="text openFile" id="openProject" title="打开 .shiban 工程">打开工程</button></h2>
+    <button class="drop" id="importBtn"><i data-icon="FileUp"></i><b>选择或拖入文稿</b><small>Word / TXT 可与多张图片一起选</small></button>
+    <button class="paster outline" id="pasteBtn"><i data-icon="ClipboardPaste"></i>粘贴文案与配图</button>
+    <hr>
+    <h2>排版模板<button id="captureBtn" class="text"><i data-icon="ScanLine"></i>抓取模板</button></h2>
+    <div id="themes"></div>
+    <div class="bottom"><button id="help" class="text"><i data-icon="CircleHelp"></i>使用帮助</button><span id="mode"></span></div>
+  </aside>
+  <section class="center">
+    <div class="previewBar">
+      <strong>成稿预览</strong><small id="demoTag">示例</small>
+      <div class="seg"><button id="phone" title="手机宽度"><i data-icon="Smartphone"></i>手机</button><button id="wide" title="宽屏预览" class="on"><i data-icon="Monitor"></i>宽屏</button></div>
+    </div>
+    <div class="scroll" id="scroller"><div id="paper"><article id="article"></article></div><div class="end">—　全文完　—</div></div>
+  </section>
+  <aside class="right">
+    <div class="done"><span><i data-icon="Check"></i></span><div><b id="doneTitle">已自动排版</b><small id="themeName"></small></div></div>
+    <div class="stats" id="stats"></div>
+    <div class="apiBox"><button id="aiBtn" class="text"><i data-icon="Sparkles"></i>API 辅助识别</button>
+      <div id="apiSummary" role="status"></div><button id="apiInspect" class="text" hidden>查看逐段结果</button>
+    </div>
+    <label id="templateChoice" hidden>套版方式<select id="templateMode">
+      <option value="uniform">全文统一同类样式</option>
+      <option value="source">保留原模板的变化</option>
+    </select></label>
+    <div id="layoutInfo" hidden></div><div id="photoStatus" hidden></div><div id="warnings"></div>
+    <div class="fileLabel" id="fileLabel"></div>
+    <button id="morePics" class="outline full"><i data-icon="ImagePlus"></i>补充图片并自动配图</button>
+    <hr>
+    <h2>文章目录</h2><div id="toc"></div>
+    <hr>
+    <details id="adjust"><summary><i data-icon="SlidersHorizontal"></i>微调整体样式 <i data-icon="ChevronDown"></i></summary>
+      <label>主题色<input type="color" id="color"></label>
+      <label>正文字号<input type="range" min="13" max="22" id="size"><output id="sizeOut"></output></label>
+      <label>正文行距<input type="range" min="1.35" max="2.6" step=".05" id="line"><output id="lineOut"></output></label>
+      <button id="resetStyle" class="text"><i data-icon="RotateCcw"></i>恢复模板默认值</button>
+    </details>
+    <button id="rerun" class="text muted"><i data-icon="RefreshCw"></i>重新识别全文</button>
+  </aside>
+</main>
+<input id="uploads" hidden multiple type="file" accept=".docx,.txt,.md,.shiban,.png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
+<input id="photos" hidden multiple type="file" accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
+<input id="project" hidden type="file" accept=".shiban">
+<dialog id="pasteDialog">
+  <h3>粘贴文案与配图<button class="icon close" title="关闭"><i data-icon="X"></i></button></h3>
+  <p>保留自然分段即可。图片会自动插入合适位置，也可以不加图片。</p>
+  <textarea id="draft" rows="10" placeholder="在这里粘贴整篇文案，首行可作标题…"></textarea>
+  <label class="fileInput"><i data-icon="Images"></i><span id="imgLabel">选择配图（可选，可多选）</span><input id="batchPics" hidden type="file" multiple accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif"></label>
+  <div class="actions"><button class="close">取消</button><button class="primary" id="compose"><i data-icon="WandSparkles"></i>生成整篇图文</button></div>
+</dialog>
+<dialog id="captureDialog">
+  <h3>抓取排版模板<button class="icon close"><i data-icon="X"></i></button></h3>
+  <p>选择自己的图文或获授权的模板。拾版会读取组件结构和静态装饰，按新稿的小节、文字和配图自动套用。</p>
+  <div class="extOnly">
+    <label>网页来源<select id="source"></select></label>
+    <div class="pair"><button id="grab" class="primary"><i data-icon="ScanLine"></i>自动提取全篇</button><button id="pick" class="outline"><i data-icon="MousePointer2"></i>框选范围</button></div>
+    <div class="pair"><input id="url" type="url" placeholder="粘贴微信推文或秀米预览链接"><button id="byUrl" class="outline">打开并提取</button></div>
+    <hr>
+  </div>
+  <p class="desktopOnly">网页自动抓取在 Chrome 插件中可用。桌面版可在网页上复制图文后，粘贴到下面的区域。</p>
+  <div id="templatePaste" tabindex="0" contenteditable="true" spellcheck="false">点这里按 Ctrl+V，读取已复制图文的结构和样式</div>
+  <div id="result" hidden><label>模板名称<input id="templateName" maxlength="30"></label><div id="swatch"></div>
+    <div id="structureInfo"></div><b class="previewTitle">当前稿套版预览</b><div id="structurePreview" aria-label="模板套用预览"></div>
+    <div class="actions"><button id="saveTheme" class="primary">保存并自动套用</button></div>
+  </div>
+  <div id="capStatus" class="hint"></div>
+</dialog>
+<dialog id="writeDialog">
+  <h3>写入秀米<button class="icon close"><i data-icon="X"></i></button></h3>
+  <div class="extOnly"><p>请选择秀米新图文。程序会在现有光标处插入整篇图文。如果没有检测到光标，会切换到秀米，请在空白正文中点一下，或按 Esc 取消。不会自动保存或发布。</p>
+    <select id="dest"></select><p>秀米可能会过滤样式和本地图片。插入后请在秀米预览中核对，确认前不要重复写入。</p>
+    <div class="actions"><button class="outline" id="refreshTabs">刷新列表</button><button class="primary" id="write">整篇插入光标处</button></div>
+    <div id="writeStatus" class="hint"></div>
+  </div>
+  <div class="desktopOnly"><p>要直接写入秀米，请在 Chrome 中加载随附的「Chrome插件」文件夹，在秀米页点拾版图标后导入文稿。当前成稿也能通过导出工程带到插件版。</p>
+    <p>也可以复制这份排好的图文，粘贴到秀米正文区。若秀米过滤了图片，可使用「导出 → 带图文稿」。</p>
+    <div class="actions"><button class="outline" id="projectOut">导出工程</button><button id="copyAlt" class="primary">复制图文</button></div>
+  </div>
+</dialog>
+<dialog id="settingsDialog">
+  <h3>API 辅助识别<button class="icon close" aria-label="关闭设置"><i data-icon="X"></i></button></h3>
+  <p>导入文稿时先在本地排版。API 可辅助判断标题、正文和图注等段落类型。模板及外框由本地程序处理。</p>
+  <label>接口地址<input type="url" autocomplete="off" id="apiUrl" placeholder="https://你的服务地址/v1/chat/completions"></label>
+  <label>模型名称<input id="model" autocomplete="off" placeholder="填写服务商提供的模型 ID"></label>
+  <label>API Key<input type="password" id="key" autocomplete="off" placeholder="填写自己的密钥，本机无鉴权服务可留空"></label>
+  <div id="apiRoute"></div>
+  <p>请使用兼容 Chat Completions 的接口。点击保存、测试通过或识别成功后，密钥按实际请求地址加密保存在本机。留空沿用，换地址不会带过去。测试只发送两段示例，可能产生费用。</p>
+  <div class="actions"><button id="clearApi">重填地址</button><button class="outline" id="saveApi">保存设置和密钥</button><button id="testApi" class="outline">测试连接</button></div>
+  <div id="apiStatus" role="status"></div>
+  <div class="apiSubmit"><span id="apiNotice"></span><button id="runApi" class="primary">发送文字并识别</button></div>
+  <a class="manual" href="manual.html#api" target="_blank" rel="noopener">查看 API 设置与排错说明</a>
+</dialog>
+<dialog id="apiReport">
+  <h3>本稿的 API 识别结果<button class="icon close" aria-label="关闭识别结果"><i data-icon="X"></i></button></h3>
+  <div id="apiReportInfo"></div><p>按原文顺序列出。灰色为分类一致，绿色为已经调整，橙色为保留本地分类。可在工作台撤销本次调整。</p>
+  <div id="apiRows"></div>
+</dialog>
+<dialog id="editDialog">
+  <h3>微调段落<button class="icon close"><i data-icon="X"></i></button></h3>
+  <div id="textFields"><label>段落类型<select id="role"></select></label>
+  <p id="roleScope" hidden>统一排版中，字号、对齐和加粗会应用到全文同类段落。文字修改仅影响本段。</p>
+  <textarea id="blockText" rows="6"></textarea>
+  <label id="scopeField" hidden>这条图注对应的照片<select id="captionRange"></select></label>
+  <div class="pair"><select id="align"><option value="">默认对齐</option><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option><option value="justify">两端对齐</option></select><input type="number" min="11" max="38" id="blockSize" placeholder="默认字号"><label><input id="bold" type="checkbox">加粗</label></div></div>
+  <div id="imageFields"><img id="photoPreview" alt=""><label class="fileInput">更换图片<input id="replacePhoto" type="file" hidden accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif"></label></div>
+  <div class="actions"><button id="up" class="icon" title="上移"><i data-icon="ArrowUp"></i></button><button id="down" class="icon" title="下移"><i data-icon="ArrowDown"></i></button><button class="icon danger" id="del" title="删除"><i data-icon="Trash2"></i></button><button id="newBlock" class="outline">下方加段</button><button class="primary" id="apply">完成</button></div>
+</dialog>
+<dialog id="helpDialog">
+  <h3>使用帮助<button class="icon close"><i data-icon="X"></i></button></h3>
+  <a class="manual" href="manual.html" target="_blank" rel="noopener">打开完整使用手册</a>
+  <p><b>送审与修改</b><br>点「送审」生成审稿链接，或导出离线审稿网页。老师在副本上改，你核对后采纳。手册第 9 页有操作步骤。</p>
+  <p><b>导入即排版</b><br>直接拖入一份 .docx 或 .txt，可同时选择多张图片。也可以在主窗口按 Ctrl+V 粘贴纯文字，直接生成图文。新稿替换当前稿，可撤销。</p>
+  <p><b>自动配图</b><br>按 Word 内嵌位置、图片标记、图注和文件名匹配图片。照片和紧随其后的图注一起移动。原图位与新文稿顺序冲突时，整组跟随对应段落。缺图会保留图注并提示，可补充图片自动匹配。</p>
+  <p><b>复用组件</b><br>从图文页打开插件，点「抓取模板」和「自动提取全篇」。预览会显示原模板和新稿的节数、图位及读取不到的装饰。点「保存并自动套用」后，新稿会按小节增减组件，沿用原稿的图文布局。1.3 及以前的模板需从原网页重新抓取一次。</p>
+  <p><b>注释和图注</b><br>注释、图注和署名会各自沿用模板中的样式。校对会参考原稿的段落类型，同类之间比较字号和颜色。旧模板若未保存注释样式，可重新抓取一次。</p>
+  <p><b>校对文章</b><br>抓取秀米或微信文章，也能使用当前成稿或粘贴富文本。提供原文后自动核对文案、标点和同类段落的格式。校对内容只在本窗口处理，不调用 API，不会改动原稿。</p>
+  <p><b>保存与交付</b><br>点击成稿内的段落可微调。当前稿和模板自动保存在该入口的浏览器本地存储，跨入口请导出工程。写入后请核对秀米预览，复杂容器、动画及本地图片可能无法保留。</p>
+</dialog>
+<dialog id="proof" aria-label="图文校对">
+  <div class="pfBar">
+    <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · 1.10.0</span><span class="fill"></span>
+    <button id="pfDemo" class="text">试用示例</button>
+    <button id="pfClear" class="text muted">清空校对</button>
+    <button id="pfChange" class="outline" hidden>更换稿件</button>
+    <button id="pfExport" class="primary" hidden><i data-icon="Download"></i>导出报告</button>
+    <button class="icon close" title="返回排版"><i data-icon="X"></i></button>
+  </div>
+  <div id="pfSetup">
+    <div class="pfIntro"><strong>核对发布前的最后一稿</strong><p>抓取成稿，再粘贴或导入原文。拾版会自动逐段对照，并检查字体、标点和间距。</p></div>
+    <div class="pfInputs">
+      <section class="pfBox">
+        <h2><span>1</span>待校对的成稿<button id="pfCurrent" class="text"><i data-icon="FileText"></i>用当前成稿</button></h2>
+        <div class="extOnly">
+          <div class="pfPair"><select id="pfSource" aria-label="网页来源"></select><button class="icon" title="刷新网页列表" id="pfRefresh"><i data-icon="RefreshCw"></i></button></div>
+          <div class="pfPair"><button class="primary" id="pfGrab"><i data-icon="FileText"></i>抓取整篇文章</button><button id="pfPick" class="outline"><i data-icon="MousePointer2"></i>选取正文</button></div>
+          <div class="pfPair"><input type="url" id="pfUrl" aria-label="文章链接" placeholder="微信文章或秀米预览链接"><button class="outline" id="pfLink">按链接抓取</button></div>
+        </div>
+        <p class="desktopOnly">网页直接抓取请用 Chrome 插件。在这里可复制整篇图文后粘贴，或使用拾版当前的排版成稿。</p>
+        <div id="pfPaste" contenteditable="true" tabindex="0" role="textbox" aria-label="粘贴成稿" spellcheck="false"><i data-icon="ClipboardPaste"></i><b>点这里粘贴成稿</b><small>尽量复制带格式的图文，以便核对字体</small></div>
+        <div id="pfSelected" hidden></div>
+        <div class="pfTip" id="pfHint">直接读取网页正文和样式，不截屏，不改动网页。</div>
+      </section>
+      <section class="pfBox" id="pfRight">
+        <h2><span>2</span>作为依据的原文<button id="pfFileBtn" class="text"><i data-icon="FileUp"></i>导入原文</button></h2>
+        <input type="file" hidden id="pfFile" accept=".txt,.docx,.md">
+        <textarea id="pfOriginal" aria-label="对照原文" placeholder="在这里粘贴原文，或拖入 Word / TXT 文件。&#10;&#10;原文和成稿备齐后，会自动开始校对。" rows="9"></textarea>
+        <div class="pfPair"><span class="pfTip" id="pfRefInfo">支持 .docx、.txt、.md，自动识别注释和图注</span><button id="pfRemoveRef" class="text" hidden>清除原文</button></div>
+        <div class="pfPair pfGo"><button id="pfOnly" class="outline" disabled>不对照原文</button><button id="pfStart" class="primary" disabled><i data-icon="CheckCheck"></i>开始校对</button></div>
+      </section>
+    </div>
+    <div id="pfStatus" role="status"></div>
+    <div class="pfTip pfLast">可先检查成稿自身的标点与排版。纯文字没有字体信息。关闭工作台后，校对内容会清除。</div>
+  </div>
+  <div id="pfResults" hidden>
+    <div id="pfSummary"><div><b id="pfOverview"></b><div id="pfCaption"></div></div><span class="fill"></span>
+      <button id="pfRePick" class="text" hidden><i data-icon="MousePointer2"></i>重选正文</button>
+      <button id="pfAgain" class="text"><i data-icon="RefreshCw"></i>重新抓取</button>
+      <label><input id="pfChangesOnly" type="checkbox">只看有提示的段落</label>
+    </div>
+    <div id="pfWarnings" hidden></div>
+    <div id="pfGrid">
+      <div class="pfCompare">
+        <div class="pfTwins" id="pfHeaders"></div>
+        <div id="pfRows" tabindex="0" aria-label="全文对照"></div>
+      </div>
+      <div id="pfSide">
+        <div id="pfFilters"></div>
+        <div id="pfIssues"></div>
+        <div class="pfFoot"><button id="pfIgnored" class="text muted"></button><span class="fill"></span><button class="text" id="pfLocate"><i data-icon="ExternalLink"></i>定位到网页</button></div>
+      </div>
+    </div>
+  </div>
+  <div id="pfBusy" hidden><span class="spin"></span><strong></strong></div>
+</dialog>
+<div id="busy" hidden><div><span class="spin"></span><strong id="progress"></strong></div></div>
+<div id="toast" role="status" hidden></div><div id="drag" hidden>松开即自动排版</div>
+<script src="lib/jszip.min.js"></script><script src="lib/symbols.js"></script>
+<script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="connect.js"></script>
+<script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="proof-ui.js"></script>
+<script src="reader.js"></script><script src="review.js"></script>
+</body></html>
