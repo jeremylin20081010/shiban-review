@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: shiban-review
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm install --omit=dev --ignore-scripts
+    startCommand: node server.cjs
+    healthCheckPath: /
+    envVars:
+      - key: REVIEW_POSTGRES
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: REVIEW_ADMIN
+        sync: false

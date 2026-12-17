@@ -1,0 +1,14 @@
+{
+  "name": "shiban-review",
+  "version": "1.10.0",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.cjs"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
+  }
+}
