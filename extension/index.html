@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
-<title>拾版 · 图文自动排版</title>
+<title>拾版 v1.12.0 · 图文自动排版</title>
 <link rel="icon" href="icon32.png"><link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="proof.css">
 </head>
@@ -144,7 +144,7 @@
     <div class="actions"><button class="outline" id="refreshTabs">刷新列表</button><button class="primary" id="write">整篇插入光标处</button></div>
     <div id="writeStatus" class="hint"></div>
   </div>
-  <div class="desktopOnly"><p>要直接写入秀米，请在 Chrome 中加载随附的「Chrome插件」文件夹，在秀米页点拾版图标后导入文稿。当前成稿也能通过导出工程带到插件版。</p>
+  <div class="desktopOnly"><p>要直接写入秀米，请在 Chrome 中加载源码包中的「extension」文件夹，在秀米页点拾版图标后导入文稿。当前成稿也能通过导出工程带到插件版。</p>
     <p>也可以复制这份排好的图文，粘贴到秀米正文区。若秀米过滤了图片，可使用「导出 → 带图文稿」。</p>
     <div class="actions"><button class="outline" id="projectOut">导出工程</button><button id="copyAlt" class="primary">复制图文</button></div>
   </div>
@@ -180,6 +180,7 @@
 <dialog id="helpDialog">
   <h3>使用帮助<button class="icon close"><i data-icon="X"></i></button></h3>
   <a class="manual" href="manual.html" target="_blank" rel="noopener">打开完整使用手册</a>
+  <p><b>v1.12.0 · 审稿管理</b><br>站点所有者用 GitHub 授权管理员。受邀后可生成个人口令，填入「送审 → 设置审稿服务」。<a href="manual.html#admin" target="_blank" rel="noopener">查看授权和口令说明</a></p>
   <p><b>推文 JSON 与模板设计</b><br>左侧「读取推文与 JSON」可直接读取网页。点「导出 → 文章数据」保存文章。「AI 设计模板」使用你已保存的 API，写明要求后才可生成预览。</p>
   <p><b>送审与修改</b><br>点「送审」生成审稿链接，或导出离线审稿网页。老师在副本上改，你核对后采纳。手册第 9 页有操作步骤。</p>
   <p><b>导入即排版</b><br>直接拖入一份 .docx 或 .txt，可同时选择多张图片。也可以在主窗口按 Ctrl+V 粘贴纯文字，直接生成图文。新稿替换当前稿，可撤销。</p>
@@ -192,7 +193,7 @@
 <dialog id="proof" aria-label="图文校对">
   <div class="pfBar">
     <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
-    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · 1.11.0</span><span class="fill"></span>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.12.0</span><span class="fill"></span>
     <button id="pfDemo" class="text">试用示例</button>
     <button id="pfClear" class="text muted">清空校对</button>
     <button id="pfChange" class="outline" hidden>更换稿件</button>

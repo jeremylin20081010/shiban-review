@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拾版 · 秀米图文自动排版",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "minimum_chrome_version": "120",
   "description": "读取秀米和微信推文，导入导出文章 JSON，按要求用自己的 API 设计模板。支持自动排版、配图、校对和送审。",
   "action": {"default_title": "打开拾版工作台"},
