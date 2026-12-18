@@ -7,7 +7,7 @@
       <details id="rvConfig"><summary>设置审稿服务</summary>
         <p>首次使用，先<a href="deploy.html" target="_blank" rel="noopener">打开跨网部署向导 ↗</a>。配置一次，之后自动记住。</p>
         <label>服务地址<input type="url" id="reviewUrl" placeholder="https://你的服务名.onrender.com" autocomplete="off"></label>
-        <label>管理口令<input type="password" id="reviewKey" placeholder="填写部署时的 REVIEW_ADMIN" autocomplete="off"></label>
+        <label>管理口令<input type="password" id="reviewKey" placeholder="填写个人口令或站点所有者口令" autocomplete="off"></label>
         <div class="rvActions"><button class="outline" id="checkReview">测试并记住</button><small>仅测试连接，不发送稿件</small></div>
       </details>
       <p id="rvHost"></p>
@@ -53,7 +53,7 @@
   }
   url.oninput=()=>{key.value="";reset();hint()};
   async function hint(){
-    key.placeholder="填写 REVIEW_ADMIN，切勿填写模型密钥";
+    key.placeholder="填写个人口令或站点所有者口令，切勿填写模型密钥";
     const field=url.value;
     try{if(await KeyStore.has(vault(service()))&&url.value===field)key.placeholder="本机已记住，留空沿用"}catch{}
   }

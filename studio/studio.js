@@ -2,7 +2,7 @@
   "use strict";
   const $=id=>document.getElementById(id), A=globalThis.ShibanArticle, render=globalThis.ShibanRender;
   const labels={paragraph:"正文",heading:"小标题",image:"图片",caption:"图注",quote:"引用",note:"注释",list:"列表",credit:"署名"};
-  const keyName="shiban.studio.api.v1", library="shiban.studio.themes.v1";
+  const library="shiban.studio.themes.v1";
   const host=location.protocol==="chrome-extension:"?"https://shiban-review.onrender.com":location.origin;
   const example=A.plain("# 在校园里，读一场春天\n## 自由阅读的午后\n树影落在纸页上。大家带着各自挑选的书，在湖边围坐，一起读出最喜欢的片段。\n> 读书也是与身边的人相遇。\n## 下一站，图书馆\n下周，我们将一起参观新开的特藏书室，了解一本书是怎样来到读者手中的。\n注：请提前十分钟到场。\n摄影：校园读书会");
   let article=example, sample=true, changed=false, candidate=null, active="write", rich="", rawDirty=false, timer, busy=false, generation=0;
@@ -175,30 +175,54 @@
     notice("已复制富文本，可粘贴到图文编辑器。");
   });
 
-  const config=()=>get(keyName,{});
+  let vault,settings={},openedId,checking=true,failed=false;
+  const vaultError="无法校验加密存储，已保留原设置。请勿清除站点数据。请检查浏览器存储权限后刷新重试。";
   function syncConfig(){
-    const c=config(),ready=!!(c.url&&c.key&&c.model);
-    $("connected").textContent=ready?"已保存 · "+c.model+" · "+new URL(c.url).hostname:"请先打开 API 设置，填写自己的地址、模型和密钥。";
+    const ready=!checking&&!failed&&!!settings.id;
+    $("connected").textContent=checking?"正在检查本机密钥…":failed?vaultError:ready?
+      "已加密保存 · "+settings.model+" · "+new URL(settings.url).hostname:"请先打开 API 设置，填写自己的地址、模型和密钥。";
     $("generate").disabled=busy||!ready||!$("prompt").value.trim();
     $("generate").textContent=busy?"正在设计…":"生成模板预览";
+    $("config").disabled=checking;
+    $("saveConfig").disabled=checking||failed;
   }
+  async function checkStorage(){
+    checking=true;syncConfig();
+    try{
+      vault=StudioVault.open();
+      settings=await vault.load();
+      if(settings.id)A.endpoint(settings.url);
+      failed=false;
+    }catch{failed=true;settings={};notice(vaultError)}
+    finally{checking=false;syncConfig()}
+  }
+  window.addEventListener("storage",e=>{if(!e.key||e.key===StudioVault.name)checkStorage()});
   $("prompt").oninput=syncConfig;
+  $("settings").addEventListener("close",()=>{$("key").value=""});
   on("config",()=>{
-    const c=config();$("url").value=c.url||"";$("model").value=c.model||"";$("key").value="";
-    $("keyStatus").textContent=c.key?"已有密钥。地址不变时，留空沿用已保存的密钥。":"尚未保存密钥。";
+    openedId=settings.id;
+    $("url").value=settings.url||"";$("model").value=settings.model||"";$("key").value="";
+    $("keyStatus").textContent=failed?vaultError:settings.id?"已加密保存。地址不变时，留空沿用已有密钥。":"尚未保存密钥。";
     $("settings").showModal();
   });
-  on("saveConfig",()=>{
-    const c=config(),url=A.endpoint($("url").value),model=$("model").value.trim();
-    const key=$("key").value.trim() || (url===c.url?c.key:"");
-    if(!key)throw Error("新地址需手动填写密钥，原设置仍保留。");
-    A.prepare({url,key,model},"验证输入");
-    save(keyName,{url,key,model});$("key").value="";$("settings").close();syncConfig();notice("API 已保存。生成时才会请求模型。");
+  on("saveConfig",async()=>{
+    if(checking||failed)return;
+    const url=A.endpoint($("url").value),model=$("model").value.trim(),input=$("key").value.trim();
+    if(!input&&url!==settings.url)throw Error("新地址需手动填写密钥，原设置仍保留。");
+    if(!model)throw Error("请填写模型 ID。");
+    if(input)A.prepare({url,key:input,model},"验证输入");
+    $("saveConfig").disabled=true;
+    try{
+      settings=await vault.save(url,model,input,openedId,c=>A.prepare(c,"验证输入"));
+      $("settings").close();notice("已加密保存并校验。生成时才会请求模型。");
+    }catch{notice("未保存，请关闭设置后重试。请检查其他标签页是否修改了设置，或检查站点存储权限。")}
+    finally{syncConfig()}
   });
   on("generate",async()=>{
     if(busy)return;
-    const c=config(),prompt=$("prompt").value.trim(),job=++generation;
-    const {url}=A.prepare(c,prompt);
+    const c=settings,prompt=$("prompt").value.trim(),job=++generation;
+    if(checking||failed||!c.id)return;
+    const url=A.endpoint(c.url);
     if(!confirm("将把设计要求发往 "+new URL(url).origin+" 的 "+c.model+"，服务商可能计费。确认生成？"))return;
     busy=true;syncConfig();
     try {
@@ -206,7 +230,8 @@
         const origins=["https://"+new URL(url).hostname+"/*"];
         if(!await chrome.permissions.request({origins}))throw Error("需要允许访问你填写的模型域名才能生成。");
       }
-      const t=await A.design(c,prompt);
+      const key=await vault.read(c).catch(()=>{throw Error(vaultError)});
+      const t=await A.design({...c,key},prompt);
       if(job!==generation)return;
       candidate=t;$("proposalName").textContent=t.name;
       $("palette").replaceChildren(...[t.accent,t.ink,t.muted,t.tint,t.paper].map(color=>{
@@ -327,5 +352,6 @@
     if(!data?.doc)throw Error(data?.error||"没有找到正文。");
     if(replaceDoc(A.normalize(data.doc)))notice("已读取文章，可编辑或导出 JSON。");
   }
-  fields();syncConfig();showThemes();run(captureTab)();
+  if(location.protocol==="https:")$("manage").hidden=false;
+  fields();checkStorage();showThemes();run(captureTab)();
 })();

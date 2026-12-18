@@ -39,8 +39,11 @@ function save(name,data){
 // Keep the large immutable HTML out of comment updates and status checks.
 const pool=cloud?new (require("pg").Pool)({connectionString:env.DATABASE_URL,max:4,connectionTimeoutMillis:12000,idleTimeoutMillis:15000}):null;
 pool?.on("error",()=>console.warn("数据库连接已断开，下一次请求将重新连接。"));
+const {createAdmin,canManage}=require("./admin.cjs");
+const management=createAdmin({pool,base,admin,env});
 async function init(){
   if(pool)await pool.query("CREATE TABLE IF NOT EXISTS shiban_reviews (id text PRIMARY KEY, serial_no int NOT NULL, body jsonb NOT NULL, html text NOT NULL)");
+  await management.init();
 }
 async function loadDraft(id,withHtml=false,check=false){
   if(!pool){
@@ -48,29 +51,35 @@ async function loadDraft(id,withHtml=false,check=false){
     const file=path.join(dir,id+".json");
     return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):null;
   }
-  const fields=check?"body->>'key' as key,(body->>'rev')::int as rev":"serial_no,body"+(withHtml?",html":"");
+  const fields=check?"body->>'key' as key,(body->>'rev')::int as rev,body->>'managedBy' as \"managedBy\"" :"serial_no,body"+(withHtml?",html":"");
   const row=(await pool.query("SELECT "+fields+" FROM shiban_reviews WHERE id=$1",[id])).rows[0];
   if(!row||check)return row;
   return {...row.body,stamp:row.serial_no,html:row.html};
 }
-async function writeDraft(id,d,stamp){
+async function writeDraft(id,d,stamp,actor){
   if(!pool){
     // Compare after every await, including the quota reservation before calling AI.
     const name=path.join(dir,id+".json");
     const last=heads.get(id)?.stamp??(fs.existsSync(name)?JSON.parse(fs.readFileSync(name,"utf8")).stamp||0:0);
     if(last!==stamp)return false;
-    d.stamp=stamp+1;save(name,d);heads.set(id,{rev:d.rev,key:d.key,stamp:d.stamp});return true;
+    d.stamp=stamp+1;save(name,d);heads.set(id,{rev:d.rev,key:d.key,stamp:d.stamp,managedBy:d.managedBy});return true;
   }
   const {html,stamp:ignored,...state}=d;
   const data=JSON.stringify(state);
+  // Recheck the current grant at write time, even after a long upload.
+  const member=actor?.hash;
+  const params=[id,data,html??null,stamp||1];
+  const guard=member?" AND EXISTS (SELECT 1 FROM shiban_managers WHERE token_hash=$5 AND id=$6 AND (scope='all' OR id=$7))":"";
+  if(member)params.push(member,actor.id,d.managedBy||"root");
   const result=stamp
-    ?await pool.query("UPDATE shiban_reviews SET serial_no=serial_no+1,body=$2::jsonb,html=COALESCE($3,html) WHERE id=$1 AND serial_no=$4",[id,data,html??null,stamp])
-    :await pool.query("INSERT INTO shiban_reviews(id,serial_no,body,html) VALUES ($1,1,$2::jsonb,$3) ON CONFLICT DO NOTHING",[id,data,html]);
+    ?await pool.query("UPDATE shiban_reviews SET serial_no=serial_no+1,body=$2::jsonb,html=COALESCE($3,html) WHERE id=$1 AND serial_no=$4"+guard,params)
+    :await pool.query("INSERT INTO shiban_reviews(id,serial_no,body,html) SELECT $1,$4::int,$2::jsonb,$3 WHERE true"+guard+" ON CONFLICT DO NOTHING",params);
   return result.rowCount===1;
 }
 const server=http.createServer(async(req,res)=>{
   const origin=req.headers.origin||"";
-  if(origin==="null"||/^chrome-extension:\/\/[a-p]{32}$/.test(origin)||origin===base){
+  const isAdmin=/^\/admin(?:[/?]|$)/.test(req.url);
+  if(!isAdmin&&(origin==="null"||/^chrome-extension:\/\/[a-p]{32}$/.test(origin)||origin===base)){
     res.setHeader("Access-Control-Allow-Origin",origin);
     res.setHeader("Access-Control-Allow-Headers","Authorization,Content-Type");
     res.setHeader("Access-Control-Allow-Methods","GET,POST,OPTIONS");
@@ -83,13 +92,15 @@ const server=http.createServer(async(req,res)=>{
   const send=(status,obj,type)=>{res.writeHead(status,{"Content-Type":(type||"application/json")+"; charset=utf-8"});res.end(type?obj:JSON.stringify(obj))};
   const error=(status,message)=>send(status,{error:message});
   try{
+    if(isAdmin)return await management.route(req,res,send);
     if(serveStudio(req,res))return;
     if(req.method==="OPTIONS")return send(204,{});
     if(req.url.split("?")[0]==="/")return send(200,page,"text/html");
     if(req.url==="/reader.js"||req.url==="/start.js")return send(200,req.url==="/reader.js"?client:"startReader()","text/javascript");
-    const pass=(req.headers.authorization||"").replace(/^Bearer /,""),owner=pass===admin;
+    const pass=(req.headers.authorization||"").replace(/^Bearer /,""),actor=await management.actor(pass),owner=!!actor;
+    const allowed=d=>owner?canManage(actor,d):!!d&&d.key===pass;
     if(req.url==="/api/status"&&req.method==="GET"){
-      if(!owner)return error(403,"管理口令不正确，请检查 REVIEW_ADMIN。");
+      if(!owner)return error(403,"管理口令无效或授权已撤回。");
       if(pool)await pool.query("SELECT 1 FROM shiban_reviews LIMIT 1");
       return send(200,{service:"shiban",base,storage:cloud?"postgres":"local"});
     }
@@ -99,7 +110,7 @@ const server=http.createServer(async(req,res)=>{
     const id=match[1]==="new"?crypto.randomBytes(16).toString("hex"):match[1];
     if(match[2]){
       const h=await loadDraft(id,false,true);
-      if(!h||(!owner&&h.key!==pass))return error(403,"链接已停用或无效");
+      if(!allowed(h))return error(403,"链接已停用或无效");
       return send(200,{rev:h.rev});
     }
     let d;
@@ -108,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
       ...(owner?{link:base+"/#"+id+"."+d.key,configured:!!endpoint}:{html:req.method==="GET"?d.html:undefined,text:d.text})});
     if(req.method==="GET"){
       d=await loadDraft(id,!owner);
-      if(!owner&&(!d||d.key!==pass))return error(403,"链接已停用或无效");
+      if(!allowed(d))return error(403,"链接已停用或无效");
       if(d)return send(200,view());
     }
     if(req.method!=="POST")return error(404,"未找到审稿");
@@ -118,11 +129,11 @@ const server=http.createServer(async(req,res)=>{
     d=match[1]==="new"?null:await loadDraft(id);
     const stamp=d?.stamp||0;
     if(!d&&match[1]!=="new")return error(404,"审稿不存在");
-    if(!owner&&d.key!==pass)return error(403,"链接已失效");
+    if(d&&!allowed(d))return error(403,"链接已失效");
     if(d&&b.rev!==d.rev)return error(409,"有更新，请先刷新意见后再提交");
     if(b.action==="publish"&&owner){
       if(typeof b.html!=="string"||!Array.isArray(b.text)||!b.text.every(t=>typeof t==="string"))return error(400,"稿件无效");
-      d={key:d?.key||token(),rev:(d?.rev||0)+1,version:(d?.version||0)+1,title:String(b.title).slice(0,100),html:b.html,text:b.text,log:d?.log||[],liveAI:!!d?.liveAI,used:0};
+      d={managedBy:d?(d.managedBy||"root"):actor.id,key:d?.key||token(),rev:(d?.rev||0)+1,version:(d?.version||0)+1,title:String(b.title).slice(0,100),html:b.html,text:b.text,log:d?.log||[],liveAI:!!d?.liveAI,used:0};
     }else if(!d)return error(400,"请先建立审稿");
     else if(b.action==="rotate"&&owner){d.key=token();d.liveAI=false;d.rev++}
     else if(b.action==="liveAI"&&owner&&endpoint){d.liveAI=!d.liveAI;d.rev++}
@@ -132,7 +143,7 @@ const server=http.createServer(async(req,res)=>{
       if(!Number.isInteger(b.i)||!d.text[b.i]||d.text[b.i].length>5000||typeof b.value!=="string"||!b.value.trim()||b.value.length>1000)
         return error(400,"请选择 5000 字内的段落，意见限 1000 字。");
       d.used=(d.used||0)+1;
-      if(!await writeDraft(id,d,stamp))return error(409,"有更新，请先刷新再试。");
+      if(!await writeDraft(id,d,stamp,actor))return error(409,"有更新，请先刷新再试。");
       pending.add(id);
       try{
         const suggestion=await propose(d.text[b.i],b.value);
@@ -152,7 +163,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.action==="edit")d.text[i]=b.value;
       d.rev++;
     }
-    if(!await writeDraft(id,d,stamp))return error(409,"有更新，请先刷新意见后再提交");
+    if(!await writeDraft(id,d,stamp,actor))return error(409,"有更新，请先刷新意见后再提交");
     send(200,view());
   }catch(e){error(503,"暂时无法读写审稿，请检查服务、数据连接或请求格式。")}
 });
@@ -160,6 +171,6 @@ server.on("error",err=>{console.error(err.code==="EADDRINUSE"?"端口已占用�
 init().then(()=>server.listen(port,env.HOST||"0.0.0.0",()=>{
  console.log("拾版审稿服务已启动。窗口关闭后暂停，重新启动可继续。");
  console.log("老师访问入口 "+base+(cloud?"   已连接 PostgreSQL":"   数据目录 "+dir));
- if(!env.REVIEW_ADMIN)console.log("仅作者使用的管理口令，切勿发给老师\n"+admin);
+ if(!env.REVIEW_ADMIN)console.log("本地管理口令保存在数据目录的 owner.key 文件中，请勿分享。");
  if(endpoint)console.log("服务端模型已配置，作者可在送审时逐稿授权。");
 })).catch(()=>{console.error("数据库初始化失败，请检查 DATABASE_URL、数据库权限和网络。");process.exitCode=1;pool?.end()});

@@ -24,12 +24,12 @@
     if(!field.value){
       field.value=Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,"0")).join("");
       field.hidden=el("copy").hidden=false;
-    }else field.type=field.type==="password"?"text":"password";
-    el("make").textContent=field.type==="password"?"显示口令":"隐藏口令";
+      el("make").hidden=true;
+    }
   };
   el("copy").onclick=async()=>{
     try{await navigator.clipboard.writeText(field.value);el("result").textContent="已复制，请妥善保存"}
-    catch{field.type="text";field.select();el("result").textContent="请按 Ctrl+C 复制"}
+    catch{field.focus();field.select();el("result").textContent="请按 Ctrl+C 复制"}
   };
   let restored=0;try{restored=Number(localStorage.getItem("shibanDeployStep"))}catch{}
   go(restored);

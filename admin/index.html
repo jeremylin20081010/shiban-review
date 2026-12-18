@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拾版 · 审稿管理</title>
+<link rel="stylesheet" href="/admin/admin.css">
+<script src="/admin/admin.js" defer></script>
+</head>
+<body>
+<header><div class="row"><strong><i aria-hidden="true"></i>拾版 <span>审稿管理</span></strong><nav><a href="/studio/">创作台 ↗</a><button id="logout" hidden>退出</button></nav></div></header>
+<main>
+  <div id="message" role="status" hidden></div>
+  <section id="gate">
+    <small>拾版 / 审稿管理</small>
+    <h1>登录管理台</h1>
+    <p id="intro">正在检查登录状态…</p>
+    <button id="login" class="primary" disabled>用 GitHub 登录</button>
+    <p class="fine">老师请直接打开收到的审稿链接，无需登录。</p>
+  </section>
+  <div id="desk" hidden>
+    <div class="row hero"><div><small id="role"></small><h1 id="account"></h1></div><button id="refresh">刷新</button></div>
+    <section id="owner" hidden>
+      <div class="row"><div><h2>站点管理口令</h2><p>仅所有者可见。请给其他管理员单独授权。</p></div>
+        <button id="verify">用 GitHub 再次确认</button><button id="show" class="primary" hidden>显示 20 秒</button></div>
+      <div id="reveal" hidden><code id="secret" translate="no"></code><div class="actions"><button id="copy">复制口令</button><button id="hide">立即隐藏</button></div></div>
+    </section>
+    <section id="personal" hidden>
+      <div class="row"><div><h2>个人插件口令</h2><p>粘贴到插件的「送审 → 设置审稿服务」。生成后旧个人口令立即失效。</p></div>
+        <button id="token" class="primary">生成并复制</button></div>
+      <button id="retry" hidden>重新复制本次口令</button>
+    </section>
+    <section id="team" hidden>
+      <h2>管理员授权</h2><p>输入 GitHub 用户名，核对账号和数字 ID 后选择管理范围。</p>
+      <div class="actions"><input id="loginName" maxlength="39" placeholder="GitHub 用户名" aria-label="GitHub 用户名" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="lookup">查找账号</button></div>
+      <div id="found" hidden><a id="profile" rel="noreferrer" target="_blank"></a><div class="actions"><select id="scope" aria-label="授权范围"><option value="own">仅自己的</option><option value="all">全部稿件</option></select><button id="grant" class="primary">确认授权</button></div></div>
+      <div id="members"></div>
+    </section>
+    <section>
+      <div class="row"><h2>审稿列表</h2><small id="range"></small></div>
+      <p>撤销账号权限后，已发出的审稿链接仍有效。需要停用时请换链接。</p>
+      <div id="drafts"></div><button id="more" hidden>加载更多</button>
+    </section>
+  </div>
+</main>
+</body>
+</html>

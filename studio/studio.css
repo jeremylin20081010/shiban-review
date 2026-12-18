@@ -51,4 +51,4 @@ dialog::backdrop{background:#17153259}dialog .end{margin-top:15px}
  input,textarea,#blocks textarea{font-size:16px}.row button{padding:8px 10px}#blocks button{padding:6px 9px}
 }
 .popup{width:290px;padding:20px;background:white}.popup button{display:block;margin-top:9px;width:100%}
-#install{display:block;margin:12px auto 24px;text-align:center;color:var(--violet);font-size:13px}
+#manage:not([hidden]),#install{display:block;margin:12px auto 24px;text-align:center;color:var(--violet);font-size:13px}

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="studio.css">
 <script defer src="article.js"></script>
 <script defer src="render.js"></script>
+<script defer src="vault.js"></script>
 <script defer src="studio.js"></script>
 </head>
 <body>
@@ -60,6 +61,7 @@
   <p class="hint" id="photos"></p>
 </section>
 </main>
+<a id="manage" href="/admin/" target="_blank" rel="noopener noreferrer" hidden>审稿管理</a>
 <a id="install" href="studio.zip" download>下载 Chrome 扩展 · 从当前网页读取正文</a>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 <dialog id="source">
@@ -77,7 +79,7 @@
   <label>模型名称<input id="model" placeholder="填写服务商提供的模型 ID" autocomplete="off"></label>
   <label>API Key<input id="key" type="password" autocomplete="off" placeholder="输入你自己的密钥"></label>
   <p class="hint" id="keyStatus"></p>
-  <p class="hint">保存在当前浏览器，仅在你点击生成时发往上述地址。请在自己的设备上使用，更换地址需重新输入密钥。</p>
+  <p class="hint">密钥在当前浏览器加密保存，仅在你点击生成时发往上述地址。请在自己的设备上使用，更换地址需重新输入密钥。</p>
   <div class="row end"><button data-close>取消</button><button class="primary" id="saveConfig">保存设置</button></div>
 </dialog>
 <dialog id="reviewBox">

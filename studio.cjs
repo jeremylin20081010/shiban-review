@@ -2,7 +2,7 @@
 // Public assets only. Never walk directories or include user files in the Chrome download.
 const fs=require("node:fs"),path=require("node:path");
 const publicFiles={
-  "index.html":"text/html","studio.css":"text/css","studio.js":"text/javascript",
+  "index.html":"text/html","studio.css":"text/css","studio.js":"text/javascript","vault.js":"text/javascript",
   "article.js":"text/javascript","render.js":"text/javascript"
 };
 const extensionFiles=[...Object.keys(publicFiles),"popup.html","popup.js","manifest.json"];

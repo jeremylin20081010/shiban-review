@@ -45,6 +45,22 @@
 
 > 审稿链接包含访问凭据，只发给审核人。误发时可点「停用旧链接并换新」。管理口令只供作者使用。需要离线审阅时，在「链接管理与离线审阅」中导出审稿网页，老师审完下载反馈文件发回即可。
 
+## 管理员与稿件权限
+
+打开[审稿管理台](https://shiban-review.onrender.com/admin/)，用 GitHub 登录。老师按原链接审阅，无需账号。
+
+- **站点所有者** 可以查找 GitHub 用户名，核对数字 ID 后授权、改变范围或撤权。查看站点管理口令需再次通过 GitHub 确认，返回后 60 秒内点「显示 20 秒」。切换窗口、复制或超时会隐藏口令。
+- **受邀管理员** 通过「生成并复制」取得个人口令，在插件「送审 → 设置审稿服务」中粘贴并测试。生成新口令会停用旧个人口令。服务端只保存个人口令的哈希。两种管理范围都无法查看站点口令或管理其他账号。
+- **仅自己的** 能管理用本人个人口令创建的稿件。**全部稿件** 也能管理其他账号及旧版稿件。更新稿件不改变原归属。旧版稿件归站点所有者。
+- 撤权会停用该账号的管理会话和个人口令。已发给老师的链接仍能审稿，如需停用请在稿件旁点「停用并换新」。旧站点口令仍兼容原插件，持有人能管理全部稿件，请勿与受邀管理员共用。如果曾经分享，请在托管后台轮换并更新自己的插件。
+
+### 自行部署 GitHub 登录
+
+1. 在托管服务中设置 `SHIBAN_OWNER_ID` 为所有者的 GitHub 数字 ID。请从 GitHub 核实该账号。所有者不由首位登录者决定，也无法在网页中被撤权。
+2. 在 [GitHub 注册专用 OAuth App](https://github.com/settings/applications/new)。主页使用服务的 HTTPS 根地址，Redirect URI 使用相同根地址加 `/admin/callback`。关闭通配符和 Device Flow。无需授予仓库权限。
+3. 将 Client ID、Client Secret 分别保存为服务端环境变量 `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`，保留原有数据库连接和管理口令。重新部署后访问 `/admin/`。缺少配置时管理台拒绝登录，原送审功能仍可用。请勿在仓库或聊天中填写任何密钥。
+4. 管理台仅在 HTTPS 和 PostgreSQL 模式启用。登录有效期 8 小时，使用后请主动退出。自建本地文件模式的站点口令保存在数据目录的 `owner.key`，服务启动时不会打印。
+
 ## 保存与交换文件
 
 工作台会在本机保留当前入口的最后一稿。切换稿件前，请把需要长期保存的版本单独导出。
@@ -68,7 +84,7 @@
 
 - **AI 设计模板**向所选模型发送设计要求和样式规则，不附带当前稿件。
 - **API 辅助识别**需要单独触发，会发送稿件文字、段落序号和图片位置。模型服务商可能计费。
-- 插件按接口地址在本机加密保存密钥。文章、模板及工程导出不包含设置里的密钥。网页版与插件的数据各自保存。
+- 插件和网页版均在本机加密保存 API Key。网页版请在原浏览器重新打开，看到「已加密保存」后即完成迁移。[查看迁移说明](STUDIO.md)。文章、模板及工程导出不包含设置里的密钥。网页版与插件的数据各自保存。
 
 ## 升级与发布
 
@@ -78,7 +94,7 @@
 <summary>维护者 · 发布新版、运行测试与部署</summary>
 
 1. 更新 [插件版本号](extension/manifest.json)、工作台和使用手册中的版本说明，同步本页下载链接。提交前检查文件中没有密钥、数据库连接串、管理口令或真实稿件。
-2. 在仓库根目录使用 Node.js 24 运行 `node --test test/extension.test.cjs test/studio.test.cjs`。在 Chrome 中复核导入、排版、送审与工程重开。
+2. 在仓库根目录使用 Node.js 24 运行 `node --test`。在 Chrome 中复核导入、排版、送审与工程重开。
 3. 确认目标提交已进入 `main`，打开[新建 Release](https://github.com/jeremylin20081010/shiban-review/releases/new)。创建与插件版本匹配的标签，如 `v1.12.0`，选择目标分支，填写标题、变更和升级说明，核对后点击 **Publish release**。[GitHub 发布指南](https://docs.github.com/zh/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 4. [GitHub 会提供该标签的源码包](https://docs.github.com/zh/repositories/releasing-projects-on-github/about-releases)。若另附插件专用 ZIP，请只打包 `extension/` 中的文件，确保解压后可直接看到 `manifest.json`。发布 Release 后，已解压的插件仍需手动更新。
 

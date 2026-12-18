@@ -72,7 +72,8 @@ test("web routes serve only editor assets and a closed extension archive",()=>{
   const archive=extensionZip();
   assert.equal(archive.readUInt32LE(0),0x04034b50);
   assert.equal(archive.readUInt32LE(archive.length-22),0x06054b50);
-  assert.equal(archive.readUInt16LE(archive.length-12),8);
+  assert.equal(archive.readUInt16LE(archive.length-12),9);
+  assert.ok(archive.includes("vault.js"));
   assert.ok(archive.includes("manifest.json"));assert.ok(!archive.includes("REVIEW_ADMIN"));
   for(const [url,expected] of [["/studio",302],["/studio/",200],["/studio/../server.cjs",404],["/studio/__proto__",404],["/studio/studio.zip",200],["/studio/manifest.json",404]]){
     let status;
