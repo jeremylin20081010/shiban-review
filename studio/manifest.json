@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拾版 · 图文创作台",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "点击读取当前文章，导入导出图文 JSON，用自备 API 和设计要求生成可复用的排版模板。",
   "permissions": [
     "activeTab",

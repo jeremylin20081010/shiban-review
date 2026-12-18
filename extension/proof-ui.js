@@ -3,7 +3,22 @@
   const escape=escapeHTML,{categories,take,roleNames}=ProofCore;
   let source=null,result=null,pending=false,filter="all",active=null,refName="",warnings=[],generation=0;
   const ignored=new Set();
-  let originalRows=[];
+  let originalRows=[],dirty=false;
+  // Bind a reference to the draft that was explicitly compared. Never
+  // carry it to a different import or use a grabbed page as a live source.
+  const identity=()=>doc?.offlineId||doc;
+  const currentRef=()=>source?.kind==="current"&&source.draft===identity()&&
+    source.report===result&&source.baseline===refText()?result?.ref||null:null;
+  const recheck=installPreflight(currentRef,()=>{
+    if(source?.kind!=="current")return;
+    if(source.draft!==identity()){
+      source=result=null;dirty=false;ignored.clear();active=null;clearReference();
+      $("pfSetup").hidden=false;$("pfResults").hidden=true;
+      $("pfDemo").hidden=false;$("pfChange").hidden=$("pfExport").hidden=true;
+      return;
+    }
+    dirty=true;
+  });
   const refText=()=>$("pfOriginal").value.trim();
   function sourceReady(){
     $("pfOnly").disabled=!source;$("pfStart").disabled=!source||!refText();
@@ -59,13 +74,18 @@
     if(data?.error)throw new Error(data.error);
     if(!data?.rows.length)throw new Error("没有读到正文。请打开图文预览，或直接复制正文到成稿框。");
     if(data.rows.length>2500||data.chars>120000)throw new Error("文章过长，请按章节分段校对。");
-    source={...data,...meta};sourceReady();
+    source={...data,...meta};
+    if(meta.kind==="current")source.draft=identity();
+    dirty=false;sourceReady();recheck();
     if(automatic&&refText())compare();
     else if(!$("pfSetup").hidden)$("pfOriginal").focus();
   }
   function compare(only=false){
     if(!source)throw new Error("请先抓取或粘贴成稿。");
     result=ProofCore.audit(source.rows,only?null:reference());
+    if(source.kind==="current"){
+      source.report=result;source.baseline=refText();recheck();
+    }
     ignored.clear();filter="all";active=result.issues[0]?.id??null;
     $("pfChangesOnly").checked=false;
     switchView(true);
@@ -124,7 +144,14 @@
   }
   on("proofBtn",()=>{
     show("proof");
-    if(!$("pfSetup").hidden)switchView(false);
+    if(dirty&&source?.kind==="current"){
+      const report=$("pfSetup").hidden,only=!result?.ref;
+      switchView(false);
+      try{
+        accept(readProofPage("current",$("article"),doc.blocks.map(b=>b.type)),{kind:"current",name:"当前成稿"},false);
+        if(report)compare(only);
+      }catch(e){source=null;sourceReady();recheck();$("pfStatus").textContent=e.message}
+    }else if(!$("pfSetup").hidden)switchView(false);
   });
   $("proof").addEventListener("close",()=>{generation++;pending=false;$("pfBusy").hidden=true});
   on("pfRefresh",()=>loadTabs("pfSource"));
@@ -174,6 +201,7 @@
     readFile(e.dataTransfer.files[0]);
   };
   $("pfOriginal").oninput=e=>{
+    recheck();
     if(!refText())originalRows=[];
     refName="";warnings=[];sourceReady();
     if(e.inputType==="insertFromPaste"&&source&&refText())task("正在逐段比对…",()=>compare());
@@ -189,7 +217,7 @@
     refName="";warnings=[];sourceReady();
     if(source&&refText())task("正在逐段比对…",()=>compare());
   };
-  function clearReference(){$("pfOriginal").value="";originalRows=[];refName="";warnings=[];sourceReady()}
+  function clearReference(){$("pfOriginal").value="";originalRows=[];refName="";warnings=[];sourceReady();recheck()}
   on("pfRemoveRef",clearReference);
   on("pfStart",()=>task("正在逐段比对…",()=>compare()));
   on("pfOnly",()=>task("正在检查标点与排版…",()=>compare(true)));

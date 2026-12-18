@@ -39,7 +39,7 @@ function restoreDraft(d){
 }
 function textRole(text){
   if(noteRe.test(text))return "note";
-  if(capRe.test(text)&&text.length<120)return "caption";
+  if(text.length<120&&(capRe.test(text)||/^(?:(?:以上|以下|上面|下面|上方|下方|上|下|左[、和与]?右|上[、和与]?下)?[两一二三四五六七八九十\d]{1,2}(?:张|幅)?(?:照片|图)|从(?:左[至到]右|上[至到]下))\s*(?:[：:｜丨]|分别|均为|依次|为|展示|记录|$)/.test(text)))return "caption";
   if(creditRe.test(text)&&text.length<=100)return "credit";
   if(infoRe.test(text)&&text.length<=160)return "meta";
   if(/^(导语|编者按|前言|引言|按语)\s*(?:[:：]|$)/.test(text))return "intro";
@@ -79,10 +79,14 @@ function draftRoles(rows,tree=null){
     }
     if(hints[i]&&hints[i]!=="note")notes=false;
     if(hints[i])continue;
-    if(!r.list&&sectionPhrase(t,rows[i+1])){hints[i]="heading";continue}
+    // A styled caption can also consist of two parallel Chinese phrases.
+    const paired=!r.list&&sectionPhrase(t,rows[i+1]);
     const prev=rows[i-1],next=rows[i+1];
     const nearImage=r.withImage||isPhoto(prev);
     const muted=r.ink&&light(r.ink)>=light(ink)+24,small=r.size&&r.size<=(size||12)*.94;
+    if(paired&&!(nearImage&&!r.bold&&(small||muted)&&(r.center||small&&muted))){
+      hints[i]="heading";continue;
+    }
     if(!r.list&&!r.bold&&t.length<=60&&!numbered.test(t)&&!sectionLabel.test(t)&&placeholder(t)===null){
       const label=t.length<=34&&!/[。！？；.!?;，,：:]$/.test(t);
       const boundary=!next||isPhoto(next)||["credit","note","heading","title","meta"].includes(hints[i+1]);
@@ -138,11 +142,15 @@ function captionScope(value){
   const pairedY=/上[、,和与及]?下(?:两|二|2)(?:张|幅)?(?:图|照片)/.test(axes);
   const directional=pairedX||pairedY||/左图.{0,95}右图|上图.{0,95}下图|左:.{0,95}右:|上:.{0,95}下:/.test(s);
   const single=/^(?:上图|下图|左图|右图|本图|此图|这张照片|最后一张|第[一二三四五六七八九十\d]+张)/.test(s);
-  const before=/^(?:下图|下[一二两三四五六七八九十\d]+张?图|以下|下方|下面|[▼▽↓])/.test(s);
+  const before=/^(?:下图|下[一二两三四五六七八九十\d]+(?:张|幅)?(?:图|照片)|以下|下方|下面|[▼▽↓])/.test(s);
   const horizontal=pairedX||/左图.{0,95}右图|左:.{0,95}右:|左右两图|从左(?:至|到)右/.test(s);
   const vertical=pairedY||/上图.{0,95}下图|上:.{0,95}下:|上下两图|从上(?:至|到)下/.test(s);
-  const plural=/^(?:组图|图组|以上各图|以下各图|以上照片|以下照片|多图)/.test(value.trim())||/从左至右|从上至下/.test(s);
-  return {refs,before,plural,horizontal,vertical,count:refs.length||(count?number(count[1]):directional?2:single?1:0)};
+  const ordered=/从左[至到]右|从上[至到]下/.test(s);
+  const plural=/^(?:组图|图组|以上各图|以下各图|以上照片|以下照片|多图)/.test(value.trim())||ordered;
+  // "下图：左右两张照片" is plural despite the singular prefix.
+  const inner=s.match(/^(?:下图|上图|图为|图示|[▲▼△▽↑↓])\s*[:，,]?\s*(?:共)?([一二三四五六七八九十两\d]{1,2})(?:张|幅)(?:图|照片)/);
+  const total=count||inner;
+  return {refs,before,plural,horizontal,vertical,count:refs.length||(total?number(total[1]):directional?2:single&&!ordered?1:0)};
 }
 // Retain this narrow adjacency check for single-slot recognition. All
 // operations involving movement, placement and output use photoGroups.
@@ -151,10 +159,18 @@ function hasCaption(blocks,i){
 }
 function photoGroups(blocks){
   const at=new Map(),list=[];
+  // Resolve competing leading/trailing claims on a contiguous run first.
+  // Keep the original reading order for placement and diagnostics.
+  const claims=[];
   for(const [c,b] of blocks.entries()){
     if(b.type!=="caption"||placeholder(b.text)!==null)continue;
-    const scope=captionScope(b.text),dir=scope.before?1:-1;
+    const scope=captionScope(b.text);
+    const rank=b.manualCount?5:scope.refs.length?4:scope.count?3:b.photoCount?2:scope.plural?1:0;
     if(b.manualCount)scope.count=b.manualCount;
+    claims.push({c,b,scope,rank});
+  }
+  for(const {c,b,scope} of claims.sort((a,b)=>b.rank-a.rank||a.c-b.c)){
+    const dir=scope.before?1:-1;
     const images=[],max=scope.count||b.photoCount||Infinity;
     for(let j=c+dir;blocks[j]?.type==="image"&&!at.has(j)&&images.length<max;j+=dir){
       const p=blocks[j];
@@ -172,6 +188,7 @@ function photoGroups(blocks){
     list.push(group);
     if(images.length)for(const i of [...images,c])at.set(i,group);
   }
+  list.sort((a,b)=>a.caption-b.caption);
   return {at,list};
 }
 function photoGroup(blocks,i){
@@ -200,7 +217,9 @@ function classify(rows,tree=null){
         ||(short&&s.length<=15&&infoRe.test(rows[i+1]?.text||"")&&out.at(-1)?.type!=="title")
         ||(short&&(numbered.test(s)||r.bold||r.size>=17||r.center||
           (/^[^，,。：:！!？?；;]{2,16}$/.test(s)&&rows[i+1]?.text?.length>=20&&out.at(-1)?.type!=="heading"&&!/^[\d年月日\-/.]+$/.test(s)))))type="heading";
-    else if(out.at(-1)?.type==="title"&&s.length<78&&!creditRe.test(s))type="intro";
+    else if(out.at(-1)?.type==="title"&&s.length<78&&!creditRe.test(s)&&
+      (r.center||r.bold||rows[i+1]?.hint==="heading"||/^#{2,5}\s/.test(rows[i+1]?.text||"")||
+        !/[。！？.!?]$/.test(s)))type="intro";
     else type="body";
     if(!["rule","credit","caption","note"].includes(type))first=false;
     out.push({type,text:s,...(r.bold&&type==="body"?{bold:true}:{})});
@@ -513,7 +532,10 @@ function fitReadingWidth(root,nodes,blocks,css,painted){
       path.unshift(n);
     }
     if(multi)continue;
-    let w=360,total=0;
+    // Base the shared output on the narrowest preview, even when exported
+    // from a desktop window. Bound nested padding once across the path.
+    const viewport=320,minimum=viewport*.8;
+    let w=viewport,total=0,borders=0,constrained=false;
     const insets=[];
     for(const n of path){
       const s=n.style;
@@ -525,24 +547,27 @@ function fitReadingWidth(root,nodes,blocks,css,painted){
           insets.push({n,prop:kind+"-"+side.toLowerCase(),amount});
           total+=amount;if(kind==="margin")m+=amount;else p+=amount;
         }
-        p+=px(s["border"+side+"Width"],w);
+        const border=px(s["border"+side+"Width"],w);
+        borders+=border;p+=border;
       }
       const width=px(s.width,w),max=px(s.maxWidth,w);
+      if(px(s.minWidth,w)>w||width>w-m+1&&s.width!=="100%")constrained=true;
+      if(s.height&&s.height!=="auto"&&!n.querySelector("img")&&!s.aspectRatio)css(n,"height:auto;");
       w=Math.min(w-m,width||w,max||w)-p;
     }
-    if(w>=280)continue;
+    if(w>=minimum&&!constrained)continue;
     // Do not stretch an intentionally short, compact heading decoration.
-    if(heading&&w>=Math.min(226,Array.from(b.text).length*(parseFloat(el.style.fontSize)||18)+8))continue;
+    if(heading&&!constrained&&w>=Array.from(b.text).length*(parseFloat(el.style.fontSize)||18)+8)continue;
     for(const n of path){
       const s=n.style;
-      if(s.width||s.maxWidth&&s.maxWidth!=="100%"||parseFloat(s.minWidth)>0){
-        css(n,"min-width:0;max-width:100%;width:auto;");
+      if(s.width||s.maxWidth&&s.maxWidth!=="100%"||parseFloat(s.minWidth)>0||/inline-block|inline-flex/.test(s.display)){
+        css(n,"min-width:0;max-width:100%;width:"+(/inline-block|inline-flex/.test(s.display)?"100%":"auto")+";");
       }
       if(/flex/.test(n.parentElement.style.display)&&!n.parentElement.style.flexDirection.startsWith("column"))
         css(n,"flex:1 1 auto;min-width:0;");
     }
     for(const {n,prop,amount} of insets){
-      const value=Math.min(amount,amount*56/total,prop.startsWith("padding")&&painted(n)?16:12);
+      const value=Math.min(amount,amount*Math.max(0,viewport-minimum-borders)/total,prop.startsWith("padding")&&painted(n)?16:12);
       css(n,prop+":"+Math.round(value)+"px;");
     }
   }
@@ -579,10 +604,23 @@ function renderArticle(doc,theme,interactive=false){
     const transitions=[];
     for(let j=1;j<nodes.length;j++){
       const a=nodes[j-1],b=nodes[j],x=+a.dataset.index,y=+b.dataset.index;
-      if(groups.has(x)&&groups.get(x)===groups.get(y))continue;
+      const paired=groups.has(x)&&groups.get(x)===groups.get(y);
+      if(paired&&doc.blocks[x].type==="image"&&doc.blocks[y].type==="image")continue;
       let parent=a.parentElement;
       while(parent&&!parent.contains(b))parent=parent.parentElement;
       if(!parent||/grid/.test(parent.style.display)||/flex/.test(parent.style.display)&&parent.style.flexDirection!=="column")continue;
+      // A photo and its label share the outer frame. Reset only the
+      // inside seam, leaving horizontal image rows and ornaments intact.
+      if(paired){
+        if(parent.tagName==="P")continue;
+        const branch=n=>{while(n.parentElement!==parent)n=n.parentElement;return n};
+        const left=trim(branch(a),parent,"bottom"),right=trim(branch(b),parent,"top");
+        if(left!==right&&right.style.position!=="absolute"){
+          if(parent.style.rowGap)css(parent,"row-gap:0;");
+          css(right,"margin-top:7px;");
+        }
+        continue;
+      }
       const left=trim(a,parent,"bottom"),right=trim(b,parent,"top");
       if(left===right||right.style.position==="absolute")continue;
       if(parent.style.rowGap)css(parent,"row-gap:0;");
@@ -591,8 +629,12 @@ function renderArticle(doc,theme,interactive=false){
         to==="note"||from==="note"||to==="credit"?8:from==="body"&&to==="body"&&!painted(left)&&!painted(right)?10:16;
       const between=[];
       for(let p=left.nextElementSibling;p&&p!==right;p=p.nextElementSibling)if(p.style.position!=="absolute")between.push(p);
-      for(const p of between)css(p,"margin-top:0;margin-bottom:0;");
-      transitions.push([between[0]||right,gap]);
+      for(const p of between){
+        if(p.tagName==="BR"){p.remove();continue}
+        // Keep intentional offsets on decorative overlays.
+        for(const side of ["top","bottom"])if(!(parseFloat(p.style.getPropertyValue("margin-"+side))<0))css(p,"margin-"+side+":0;");
+      }
+      transitions.push([between.find(p=>p.parentElement)||right,gap]);
     }
     for(const [next,gap] of transitions){
       if(next.parentElement.style.display==="flex"||next.parentElement.tagName==="P"){
@@ -618,14 +660,18 @@ function renderRaw(doc,theme,interactive=false){
   const parts=doc.blocks.map((b,i)=>{
     let prev=doc.blocks[i-1],next=doc.blocks[i+1],style=s[b.type];
     if(b.type==="image"){
-      const after=theme.design||next?.type==="caption"?0:16;
+      const group=groups?.at.get(i);
       const slot=grid.get(i);
+      const first=slot&&!slot.first?i-1:i,last=slot?.first?i+1:i;
+      const before=group?.caption===first-1?7:group&&first>group.start?8:14;
+      const after=theme.design||group&&last+1<group.end?0:16;
       const tile=slot?`display:inline-block;vertical-align:top;width:${slot.width}%;margin-right:${slot.first?2:0}%;`:"";
-      const img=`<section${attr(i)} style="margin:${theme.design?0:14}px 0 ${after}px;line-height:0;text-align:center;${tile}"><img src="${escapeHTML(b.src)}" alt="${escapeHTML(b.alt||"")}" style="box-sizing:border-box;width:100%;max-width:100%;height:auto;display:inline-block;${escapeHTML(style)}"></section>`;
+      const img=`<section${attr(i)} style="margin:${theme.design?0:before}px 0 ${after}px;line-height:0;text-align:center;${tile}"><img src="${escapeHTML(b.src)}" alt="${escapeHTML(b.alt||"")}" style="box-sizing:border-box;width:100%;max-width:100%;height:auto;display:inline-block;${escapeHTML(style)}"></section>`;
       if(!slot)return img;
       return slot.first?'<section style="line-height:0;font-size:0">'+img:img+'</section>';
     }
     if(b.type==="rule")return `<section${attr(i)} style="${escapeHTML(style)}"></section>`;
+    if(!theme.design&&b.type==="caption"&&groups?.at.get(i)?.scope.before)style+="margin-bottom:0;";
     let text=inline(b);
     if(b.type==="heading"){
       num++;

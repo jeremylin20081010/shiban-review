@@ -198,3 +198,30 @@ dialog.feature{max-height:91dvh;width:min(548px,95vw);overflow:auto;scrollbar-wi
 #rvDiff del{color:#9f3022;background:#ffebe5}
 #rvDiff ins{color:#106549;background:#dff5e5}
 #pendingTextState{display:block;color:var(--purple);margin-top:3px}
+
+/* Keep review tools outside the article so copying/exporting stays clean. */
+.previewBar{flex-wrap:wrap;margin-block:10px 6px;gap:6px}
+#phoneWidth{margin-left:auto;font-size:12px;padding:3px 5px;width:84px;height:32px}
+#phoneWidth:not([hidden])+.seg{margin-left:0}
+#paper.phone{width:100%;max-width:var(--phone-width,390px)}
+#paper{transition:none}
+#recheck{flex:none;width:calc(100% - 40px);max-width:658px;align-self:center;margin:0 auto 9px;font-size:12px}
+#recheck[open]{background:white;border:1px solid var(--line);border-radius:10px;padding:0 12px 9px;max-height:30dvh;overflow:auto}
+#recheck summary{display:flex;height:30px;padding:0 3px;justify-content:flex-start;color:var(--sub);font-size:12px}
+#recheck summary::before{content:"▸";color:var(--purple)}
+#recheck[open] summary::before{content:"▾"}
+#checkCount{color:#206754;font-weight:600}
+#recheck.attention #checkCount{color:#9c4e13}
+#actualWidth{margin-left:auto}
+#checkScope{color:var(--sub);margin:0 0 5px}
+#checkList button{display:block;text-align:left;white-space:normal;width:100%;height:auto;padding:7px 5px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+#checkList button+button{border-top:1px solid var(--line)}
+#checkList span{display:block;color:var(--sub)}
+#article [data-index]:focus-visible{outline:2px solid var(--purple)}
+@media(max-width:650px){
+  .previewBar,#recheck{width:calc(100% - 20px)}
+  .previewBar strong{font-size:12px}
+  #phoneWidth{width:74px}
+  .seg button{gap:3px;padding-inline:5px}
+  .center{top:0}
+}

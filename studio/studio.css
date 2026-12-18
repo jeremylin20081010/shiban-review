@@ -52,3 +52,8 @@ dialog::backdrop{background:#17153259}dialog .end{margin-top:15px}
 }
 .popup{width:290px;padding:20px;background:white}.popup button{display:block;margin-top:9px;width:100%}
 #manage:not([hidden]),#install{display:block;margin:12px auto 24px;text-align:center;color:var(--violet);font-size:13px}
+
+.previewTitle{flex-wrap:wrap;gap:6px;max-width:430px}
+#previewWidth{font-size:12px;padding:4px 6px}
+#preview{text-size-adjust:100%;-webkit-text-size-adjust:100%}
+#preview p[data-shiban-role="heading"]{text-wrap:balance}

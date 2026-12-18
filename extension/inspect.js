@@ -211,14 +211,15 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
       size:num(st.fontSize),color:st.color.slice(0,50),weight:num(st.fontWeight),
       line:st.lineHeight==="normal"?0:num(st.lineHeight),tracking:num(st.letterSpacing)};
   };
-  let text="",runs=[],blanks=0,withImage=false,count=0,chars=0,totalRuns=0,images=0,trailingBreak=false;
+  let blockIndex,text="",runs=[],blanks=0,withImage=false,count=0,chars=0,totalRuns=0,images=0,trailingBreak=false;
   function flush(owner){
     const clean=text.trim(),start=text.length-text.trimStart().length;
     if(clean){
       const st=css(owner),span=clean.length;
       const used=runs.map(r=>({...r,from:Math.max(0,r.from-start),to:Math.min(span,r.to-start)})).filter(r=>r.to>r.from);
       const tag=owner.tagName;
-      let role=mode==="current"?rolesByIndex[owner.closest("[data-index]")?.dataset.index]:"";
+      const index=mode==="current"?blockIndex??owner.closest("[data-index]")?.dataset.index:undefined;
+      let role=mode==="current"?rolesByIndex[index]:"";
       if(!role)role=owner.closest('[role="note"],[role="doc-footnote"],[role="doc-endnote"],.footnote,.endnote,.MsoFootnoteText,.MsoEndnoteText')?"note":
         tag==="H1"||owner.id==="activity-name"?"title":/^H[2-6]$/.test(tag)?"heading":
         owner.closest("blockquote")?"quote":owner.closest("figcaption")?"caption":owner.closest("li")?"list":"";
@@ -231,13 +232,13 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
         }
       }
       const align=({start:"left",end:"right","-webkit-center":"center"})[st.textAlign]||st.textAlign;
-      rows.push({text:clean,role,runs:used,align,indent:num(st.textIndent),top:num(top),bottom:num(bottom),
+      rows.push({text:clean,role,...(index!=null?{blockIndex:Number(index)}:{}),runs:used,align,indent:num(st.textIndent),top:num(top),bottom:num(bottom),
         blanks,withImage,path:web?path(owner):[]});
       chars+=span;totalRuns+=used.length;
       if(rows.length>2500||chars>120000||totalRuns>20000)throw new Error("文章过长，请框选一部分后分段校对。");
       blanks=0;withImage=false;
     }
-    text="";runs=[];
+    text="";runs=[];blockIndex=undefined;
   }
   function append(node,owner){
     const el=node.parentElement,style=css(el);
@@ -252,6 +253,11 @@ function readProofPage(mode="page",given=null,rolesByIndex=[],scopeOnly=false){
     for(const [i,part] of s.split(/\r?\n/).entries()){
       if(i){if(text.trim())flush(owner);else blanks++}
       if(!part)continue;
+      if(mode==="current"&&part.trim()){
+        const index=el.closest("[data-index]")?.dataset.index;
+        if(blockIndex!=null&&index!==blockIndex)flush(owner);
+        blockIndex=index;
+      }
       const from=text.length;text+=part;
       if(text.length>120000)throw new Error("单段文字过长，请分段校对。");
       if(part.trim())trailingBreak=false;

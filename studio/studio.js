@@ -1,6 +1,10 @@
 (function () {
   "use strict";
   const $=id=>document.getElementById(id), A=globalThis.ShibanArticle, render=globalThis.ShibanRender;
+  $("previewWidth").onchange=event=>{
+    const w=event.target.value;
+    $("preview").style.maxWidth=w==="auto"?"":w+"px";
+  };
   const labels={paragraph:"正文",heading:"小标题",image:"图片",caption:"图注",quote:"引用",note:"注释",list:"列表",credit:"署名"};
   const library="shiban.studio.themes.v1";
   const host=location.protocol==="chrome-extension:"?"https://shiban-review.onrender.com":location.origin;
