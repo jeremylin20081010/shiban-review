@@ -212,13 +212,15 @@ function classify(rows,tree=null){
     else if(/^>\s*/.test(s)){type="quote";s=s.replace(/^>\s*/,"")}
     else if(["note","caption","quote","credit","meta","intro"].includes(type)){}
     else if(first && !r.list && (type==="title"||type==="heading"||s.length<=58&&!/[。；;]$/.test(s)))type="title";
-    else if(r.list)type="body";
+    else if(r.list||type==="body")type="body";
     else if(type==="heading"||type==="title"||/^[\p{Script=Han}]{3,10}\s+[\p{Script=Han}]{3,12}$/u.test(s)||sectionLabel.test(s)
         ||(short&&s.length<=15&&infoRe.test(rows[i+1]?.text||"")&&out.at(-1)?.type!=="title")
         ||(short&&(numbered.test(s)||r.bold||r.size>=17||r.center||
           (/^[^，,。：:！!？?；;]{2,16}$/.test(s)&&rows[i+1]?.text?.length>=20&&out.at(-1)?.type!=="heading"&&!/^[\d年月日\-/.]+$/.test(s)))))type="heading";
     else if(out.at(-1)?.type==="title"&&s.length<78&&!creditRe.test(s)&&
-      (r.center||r.bold||rows[i+1]?.hint==="heading"||/^#{2,5}\s/.test(rows[i+1]?.text||"")||
+      (r.center||r.bold||
+        (rows[i+1]?.type==="image"&&Array.from(s).length<=20&&!/[，,；;：:。！？.!?].+/u.test(s))||
+        rows[i+1]?.hint==="heading"||/^#{2,5}\s/.test(rows[i+1]?.text||"")||
         !/[。！？.!?]$/.test(s)))type="intro";
     else type="body";
     if(!["rule","credit","caption","note"].includes(type))first=false;

@@ -24,6 +24,10 @@ test("directional captions, notes and genuine section headings stay distinct",()
     assert.equal(classify([{text}])[0].type,"caption");
     assert.equal(captionScope(text).count,n);
   }
+  const front=[{text:"校园活动"},{text:"同学们抵达现场。"},photo(1)];
+  assert.equal(classify(front)[1].type,"intro");
+  assert.equal(classify([front[0],{...front[1],hint:"body"},front[2]])[1].type,"body");
+  assert.equal(classify([front[0],{text:"大家进场后，活动正式开始。"},front[2]])[1].type,"body");
   const para={text:"这是有足够长度的正文段落，用于判断上一行究竟是标题还是图注。",size:16};
   const draft=classify([{text:"春日行记"},para,photo(1),photo(2),{text:"春日同行 研学现场",size:12,ink:"#aaaaaa",center:true},
     para,photo(3),{text:"一起出发 感受春天",bold:true},para,{text:"注：路线可能调整。"}]);
