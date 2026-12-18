@@ -113,11 +113,13 @@
       $("members").append(entry("@"+login,"ID "+id+" · "+scopeName(scope),select,save,revoke));
     }
   }
+  const stages={pending:"待审核",editing:"修改中",review:"待复审",approved:"已通过",final:"已定稿"};
+  let isOwner=false;
   async function drafts(){
     const {items,more}=await api("drafts",{after});
     if(!after)$("drafts").replaceChildren();
     if(!items.length&&!after)$("drafts").append(node("p","当前管理范围内还没有稿件。","fine"));
-    for(const {id,rev,author,version,title} of items){
+    for(const {id,rev,author,version,title,stage} of items){
       const link=action("复制审稿链接",async()=>{
         await copy((await api("link",{id,rev})).link);notify("审稿链接已复制，只发给审核人。");
       });
@@ -125,7 +127,16 @@
         if(!confirm("停用这篇稿件之前的审稿链接，并关闭在线拟改？"))return;
         await api("rotate",{id,rev});after="";await drafts();notify("已停用旧链接，请复制新链接。");
       });
-      $("drafts").append(entry(title||"未命名稿件","第 "+version+" 版 · "+(!author||author==="root"?"所有者":"账号 ID "+author),link,rotate));
+      const controls=[link,rotate];
+      if(isOwner&&["approved","final"].includes(stage)){
+        const lock=stage==="approved";
+        controls.unshift(action(lock?"锁定定稿":"解锁改稿",async()=>{
+          if(!confirm((lock?"锁定后仍可阅读，但不能修改、批注或覆盖。":"解锁后允许再次修改。")+"确认操作《"+title+"》第 "+version+" 版？"))return;
+          await api(lock?"finalize":"unlock",{id,rev});
+          after="";await drafts();notify(lock?"已锁定定稿。":"已解锁，可继续改稿。");
+        },lock?"primary":""));
+      }
+      $("drafts").append(entry(title||"未命名稿件",(stages[stage]||"待审核")+" · 第 "+version+" 版 · "+(!author||author==="root"?"所有者":"账号 ID "+author),...controls));
       after=id;
     }
     $("more").hidden=!more;
@@ -141,6 +152,7 @@
     if(status==="#failed")notify("验证未完成，请确认 GitHub 账号后重试。",true);
     if(!user)return;
     $("gate").hidden=true;$("desk").hidden=$("logout").hidden=false;
+    isOwner=user.owner;$("locking").hidden=!isOwner;
     $("role").textContent=user.owner?"站点所有者":"受邀管理员";
     $("account").textContent="@"+user.login;$("range").textContent=scopeName(user.scope);
     $("owner").hidden=$("team").hidden=!user.owner;$("personal").hidden=user.owner;

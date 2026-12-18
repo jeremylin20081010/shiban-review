@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
-<title>拾版 v1.12.0 · 图文自动排版</title>
+<title>拾版 v1.13.0 · 图文自动排版</title>
 <link rel="icon" href="icon32.png"><link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="proof.css">
 </head>
@@ -172,6 +172,8 @@
   <div id="textFields"><label>段落类型<select id="role"></select></label>
   <p id="roleScope" hidden>统一排版中，字号、对齐和加粗会应用到全文同类段落。文字修改仅影响本段。</p>
   <textarea id="blockText" rows="6"></textarea>
+  <small id="pendingTextState" role="status"></small>
+  <button class="text" id="recoverText" hidden>恢复未完成的文字</button>
   <label id="scopeField" hidden>这条图注对应的照片<select id="captionRange"></select></label>
   <div class="pair"><select id="align"><option value="">默认对齐</option><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option><option value="justify">两端对齐</option></select><input type="number" min="11" max="38" id="blockSize" placeholder="默认字号"><label><input id="bold" type="checkbox">加粗</label></div></div>
   <div id="imageFields"><img id="photoPreview" alt=""><label class="fileInput">更换图片<input id="replacePhoto" type="file" hidden accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif"></label></div>
@@ -180,7 +182,7 @@
 <dialog id="helpDialog">
   <h3>使用帮助<button class="icon close"><i data-icon="X"></i></button></h3>
   <a class="manual" href="manual.html" target="_blank" rel="noopener">打开完整使用手册</a>
-  <p><b>v1.12.0 · 审稿管理</b><br>站点所有者用 GitHub 授权管理员。受邀后可生成个人口令，填入「送审 → 设置审稿服务」。<a href="manual.html#admin" target="_blank" rel="noopener">查看授权和口令说明</a></p>
+  <p><b>v1.13.0 · 历史版本</b><br>在「送审」对比任意两个已保留版本。恢复会新建待复审版本，老师的链接继续有效。<a href="manual.html#history" target="_blank" rel="noopener">查看回退和定稿步骤</a></p>
   <p><b>推文 JSON 与模板设计</b><br>左侧「读取推文与 JSON」可直接读取网页。点「导出 → 文章数据」保存文章。「AI 设计模板」使用你已保存的 API，写明要求后才可生成预览。</p>
   <p><b>送审与修改</b><br>点「送审」生成审稿链接，或导出离线审稿网页。老师在副本上改，你核对后采纳。手册第 9 页有操作步骤。</p>
   <p><b>导入即排版</b><br>直接拖入一份 .docx 或 .txt，可同时选择多张图片。也可以在主窗口按 Ctrl+V 粘贴纯文字，直接生成图文。新稿替换当前稿，可撤销。</p>
@@ -193,7 +195,7 @@
 <dialog id="proof" aria-label="图文校对">
   <div class="pfBar">
     <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
-    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.12.0</span><span class="fill"></span>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.13.0</span><span class="fill"></span>
     <button id="pfDemo" class="text">试用示例</button>
     <button id="pfClear" class="text muted">清空校对</button>
     <button id="pfChange" class="outline" hidden>更换稿件</button>
@@ -253,5 +255,5 @@
 <script src="article.js"></script><script src="design.js"></script><script src="article-io.js"></script>
 <script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="proof-ui.js"></script>
-<script src="reader.js"></script><script src="review.js"></script>
+<script src="reader.js"></script><script src="versions.js"></script><script src="review.js"></script>
 </body></html>

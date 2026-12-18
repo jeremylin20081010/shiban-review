@@ -5,7 +5,7 @@
     <div class="rvCard">
       <b id="reviewName"></b>
       <details id="rvConfig"><summary>设置审稿服务</summary>
-        <p>首次使用，先<a href="deploy.html" target="_blank" rel="noopener">打开跨网部署向导 ↗</a>。配置一次，之后自动记住。</p>
+        <p>已有站点可直接填地址和个人口令。<a href="manual.html#admin" target="_blank" rel="noopener">管理员授权</a> · <a href="deploy.html" target="_blank" rel="noopener">自建服务</a></p>
         <label>服务地址<input type="url" id="reviewUrl" placeholder="https://你的服务名.onrender.com" autocomplete="off"></label>
         <label>管理口令<input type="password" id="reviewKey" placeholder="填写个人口令或站点所有者口令" autocomplete="off"></label>
         <div class="rvActions"><button class="outline" id="checkReview">测试并记住</button><small>仅测试连接，不发送稿件</small></div>
@@ -21,12 +21,64 @@
       <div class="rvActions"><button id="offlineReview" class="outline">导出离线审稿网页</button><button class="text" id="importFeedback">导入反馈文件</button><input type="file" id="feedbackFile" accept=".json" hidden></div>
       <p>离线时将 HTML 发给老师用电脑浏览器打开，再导入老师下载的 JSON。原局域网服务地址可填 http://127.0.0.1:8787。</p>
     </details>
+    <details id="rvVersions" class="rvCard" hidden><summary>历史版本与修改对比</summary>
+      <p id="rvGuide"></p>
+      <div class="rvActions"><select id="rvBefore" aria-label="原版本"></select><span>→</span><select id="rvAfter" aria-label="对照版本"></select></div>
+      <div class="rvActions"><button id="rvCompare" class="outline">对比文字</button><button id="rvRestore" class="text">恢复左侧版本</button></div>
+      <div id="rvDiff" role="status"></div>
+    </details>
     <div id="rvLog"></div>
   </dialog>`);
   const dialog=$("reviewDialog"),url=$("reviewUrl"),key=$("reviewKey");
   const status=(s,bad=false)=>{$("reviewState").textContent=s;$("reviewState").classList.toggle("rvError",bad)};
   const names={edit:"直接改文",approve:"审核通过",comment:"批注",ai:"请 AI 拟改"};
-  let current,locked=false;
+  let current,locked=false,epoch=0;
+  const versions=$("rvVersions"),diff=$("rvDiff"),before=$("rvBefore"),after=$("rvAfter");
+  function clearHistory(){
+    epoch++;versions.hidden=true;versions.open=false;diff.replaceChildren();before.replaceChildren();after.replaceChildren();
+  }
+  async function readHistory(compare){
+    if(!current||!versions.open||locked)return;
+    const serial=++epoch,data=current,base=service(),left=before.value,right=after.value;
+    const valid=()=>serial===epoch&&current===data&&dialog.open&&doc.reviewId===data.id;
+    const get=async path=>{
+      const secret=key.value.trim()||await KeyStore.read(vault(base));
+      if(!secret||!valid())throw Error("请先刷新意见。");
+      const r=await fetch(base+"/api/"+data.id+"/history"+path,{redirect:"error",credentials:"omit",referrerPolicy:"no-referrer",
+        signal:AbortSignal.timeout(60000),headers:{Authorization:"Bearer "+secret}});
+      const result=await r.json();
+      if(!r.ok||data.rev!==result.rev)throw Error("审稿已变更或权限失效，请刷新意见。");
+      return result;
+    };
+    try{
+      diff.textContent="正在读取…";
+      if(compare){
+        if(!left||!right||left===right)throw Error("请选择两个不同版本。");
+        const [a,b]=await Promise.all([get("/"+left),get("/"+right)]);
+        if(valid())ReviewVersions.draw(diff,a.item,b.item);
+      }else{
+        const list=await get("");if(!valid())return;
+        before.replaceChildren();after.replaceChildren();diff.replaceChildren();
+        $("rvGuide").textContent="保留当前版及最近 "+list.keep+" 个历史版。恢复会新建待复审版本，保留原链接，不会替换本机工程。";
+        for(const v of list.items){
+          const s="第 "+v.version+" 版 · "+ReviewVersions.stages[v.stage]+(v.restored?" · 源自 "+v.restored:"")+(v.published?" · "+new Date(v.published).toLocaleDateString():"");
+          for(const select of [before,after])select.add(new Option(s,v.version));
+        }
+        before.selectedIndex=list.items.length>1?1:0;after.selectedIndex=0;
+        $("rvCompare").disabled=list.items.length<2;
+        if(list.items.length<2)diff.textContent="下次更新原链接后，这一版会自动进入历史。";
+        updateRestore();
+      }
+    }catch(err){if(valid())diff.textContent=err instanceof TypeError?"暂时无法读取，请重试。":err.message}
+  }
+  function updateRestore(){
+    $("rvRestore").disabled=!current||current.stage==="final"||!before.value||Number(before.value)>=current.version;
+    $("rvRestore").textContent=before.value?"恢复第 "+before.value+" 版":"恢复左侧版本";
+  }
+  for(const el of [before,after])el.onchange=()=>{epoch++;diff.replaceChildren();updateRestore()};
+  versions.ontoggle=()=>{if(versions.open)readHistory(false)};
+  on("rvCompare",()=>readHistory(true));
+  on("rvRestore",()=>request("restore",Number(before.value)));
   const service=()=>{
     let u;
     try{u=new URL(url.value.trim())}catch{throw Error("请填写完整的审稿服务地址")}
@@ -43,9 +95,9 @@
     }catch{$("rvHost").textContent=""}
   }
   function reset(){
-    current=null;$("reviewLink").value="";host();
+    clearHistory();current=null;$("reviewLink").value="";host();
     $("rvShare").hidden=$("copyReview").hidden=$("rotateReview").hidden=$("liveReview").hidden=true;
-    $("publishReview").className="primary";
+    $("publishReview").hidden=false;$("publishReview").className="primary";
     $("rvLog").replaceChildren();
     $("publishReview").textContent=doc.reviewId?"更新原链接":"生成审稿链接";
     $("separateReview").hidden=$("refreshReview").hidden=!doc.reviewId;
@@ -82,23 +134,28 @@
     return a.length===1?a[0]:-1;
   }
   function draw(data,offline){
+    clearHistory();
+    const frozen=!offline&&data.stage==="final";
+    versions.hidden=offline||!data.history;
     const log=$("rvLog");log.replaceChildren();
     if(!offline){
       current=data;$("rvShare").hidden=$("copyReview").hidden=$("rotateReview").hidden=false;$("rvConfig").open=false;
       $("publishReview").className="outline";
       $("reviewLink").value=data.link;
-      $("liveReview").hidden=!data.configured;
+      $("liveReview").hidden=frozen||!data.configured;
+      $("publishReview").hidden=frozen;
       $("liveReview").textContent=data.liveAI?"关闭老师即时拟改 · 剩 "+data.remaining+" 次":"允许老师即时调用服务端 AI";
       $("publishReview").textContent="更新原链接";$("separateReview").hidden=$("refreshReview").hidden=false;
     }
-    const count=data.log.filter(e=>!e.done&&e.action!=="approve").length;
+    const count=data.log.filter(e=>e.version===data.version&&!e.done&&e.action!=="approve").length;
     const prefix=offline?"离线反馈":"在线第 "+data.version+" 版";
-    status(prefix+" · "+data.log.length+" 条记录 · "+count+" 条待处理"+(data.log.at(-1)?.action==="approve"&&data.log.at(-1).version===data.version?" · 此版已通过":""));
+    const state=ReviewVersions.stages[data.stage]||(data.log.at(-1)?.action==="approve"&&data.log.at(-1).version===data.version?"已通过":"");
+    status([prefix,state,"本版 "+count+" 条待处理","共 "+data.log.length+" 条记录"].filter(Boolean).join(" · "));
     const chain=new Map();
     data.log.forEach((e,k)=>{
       const card=document.createElement("section");card.className="rvCard";
       const heading=document.createElement("b"),detail=document.createElement("p"),actions=document.createElement("div");actions.className="rvActions";
-      heading.textContent="第 "+e.version+" 版 · "+(e.i<0?"全文":"第 "+(e.i+1)+" 项")+" · "+names[e.action]+(e.done?" · 已处理":"");
+      heading.textContent="第 "+e.version+" 版 · "+(e.i<0?"全文":"第 "+(e.i+1)+" 项")+" · "+names[e.action]+(e.done?" · 已处理":"")+(e.when?" · "+new Date(e.when).toLocaleString("zh-CN"):"");
       detail.textContent=(e.old?"原文　"+e.old+"\n":"")+(e.action==="edit"?"改为　":"")+e.value;
       card.append(heading,detail,actions);
       const position=e.old?find(e.i,e.old):e.i>=0&&doc.blocks[e.i]?.type==="image"?e.i:-1;
@@ -130,7 +187,7 @@
           }catch(err){note.textContent="未完成拟改。"+err.message;ai.disabled=false}
         },"outline rvAI");actions.append(ai);
       }
-      if(!offline&&e.action!=="approve")actions.append(button(e.done?"重新打开":"标为已处理",()=>request("resolve",k)));
+      if(!frozen&&!offline&&e.action!=="approve")actions.append(button(e.done?"重新打开":"标为已处理",()=>request("resolve",k)));
       log.prepend(card);
     });
   }
@@ -140,6 +197,10 @@
     if(action==="separate"&&!confirm("为本稿另建链接？原链接保留，建议先另存原工程以便管理。"))return;
     if(action==="rotate"&&!confirm("旧链接将失效，刷新后需使用新链接。继续？"))return;
     if(action==="liveAI"&&!current.liveAI&&!confirm("允许持本稿链接的人将选中段落与意见发给审稿服务配置的模型？可能产生费用。本版还可使用 "+current.remaining+" 次，更新版本后次数重置，授权延续至手动关闭或换链接。"))return;
+    if(action==="restore"){
+      if(create||!current||current.stage==="final"||index<1||index>=current.version)return;
+      if(!confirm("将第 "+index+" 版的图文及当时已保存的改文恢复为第 "+(current.version+1)+" 版？老师需重新审核。原链接保留，本机工程保持不变。"))return;
+    }
     if(action==="publish"&&!create){
       if(!current)return status("请先刷新意见，确认老师的最新修改。",true);
       if(!confirm("将用本稿覆盖《"+current.title+"》的审稿副本，未采纳的改文只保留在记录中。确定更新第 "+(current.version+1)+" 版？"))return;
@@ -157,7 +218,13 @@
       if(!secret||secret.length<24){$("rvConfig").open=true;throw Error("请填写审稿服务的管理口令，至少 24 位。")}
       if(doc!==source)throw Error("本稿已切换，请重新打开送审。");
       let body;
-      if(action&&!testing)body=JSON.stringify(create||action==="publish"?{action:"publish",rev,...snapshot()}:{action,rev,index});
+      if(action&&!testing){
+        if(create||action==="publish"){
+          const photos=await ReviewVersions.photos(source.blocks);
+          if(doc!==source)throw Error("本稿已变化，请重新送审。");
+          body=JSON.stringify({action:"publish",rev,photos,...snapshot()});
+        }else body=JSON.stringify(action==="restore"?{action,rev,version:index}:{action,rev,index});
+      }
       const r=await fetch(base+"/api/"+(testing?"status":create?"new":doc.reviewId),{method:body?"POST":"GET",redirect:"error",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(115000),
         headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body});
       const result=await r.json();
@@ -179,6 +246,7 @@
         doc={...doc,reviewId:result.id};save();
       }
       draw(result,false);
+      if(action==="restore")status("已恢复为在线第 "+result.version+" 版 · 待复审。本机工程未改动，请勿直接覆盖线上版本。");
       try{localStorage.setItem("reviewBase",base);localStorage.setItem("reviewBase."+result.id,base);if(input)await KeyStore.remember(vault(base),input);key.value="";hint()}
       catch{status("已连接，管理口令未保存，请检查本机存储。",true)}
     }catch(err){if(!current)$("rvConfig").open=true;status(err.name==="TypeError"?"无法连接。请检查服务是否启动、地址和网络权限。":err.name==="SyntaxError"?"服务尚未就绪。请先用浏览器打开服务地址，再重试。":err.message,true)}

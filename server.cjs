@@ -40,10 +40,12 @@ function save(name,data){
 const pool=cloud?new (require("pg").Pool)({connectionString:env.DATABASE_URL,max:4,connectionTimeoutMillis:12000,idleTimeoutMillis:15000}):null;
 pool?.on("error",()=>console.warn("数据库连接已断开，下一次请求将重新连接。"));
 const {createAdmin,canManage}=require("./admin.cjs");
+const versions=require("./versions.cjs"),history=versions.historyStore(pool,dir);
 const management=createAdmin({pool,base,admin,env});
 async function init(){
   if(pool)await pool.query("CREATE TABLE IF NOT EXISTS shiban_reviews (id text PRIMARY KEY, serial_no int NOT NULL, body jsonb NOT NULL, html text NOT NULL)");
   await management.init();
+  await history.init();
 }
 async function loadDraft(id,withHtml=false,check=false){
   if(!pool){
@@ -56,12 +58,13 @@ async function loadDraft(id,withHtml=false,check=false){
   if(!row||check)return row;
   return {...row.body,stamp:row.serial_no,html:row.html};
 }
-async function writeDraft(id,d,stamp,actor){
+async function writeDraft(id,d,stamp,actor,previous){
   if(!pool){
     // Compare after every await, including the quota reservation before calling AI.
     const name=path.join(dir,id+".json");
     const last=heads.get(id)?.stamp??(fs.existsSync(name)?JSON.parse(fs.readFileSync(name,"utf8")).stamp||0:0);
     if(last!==stamp)return false;
+    if(previous)history.backupLocal(id,previous,save);
     d.stamp=stamp+1;save(name,d);heads.set(id,{rev:d.rev,key:d.key,stamp:d.stamp,managedBy:d.managedBy});return true;
   }
   const {html,stamp:ignored,...state}=d;
@@ -71,8 +74,10 @@ async function writeDraft(id,d,stamp,actor){
   const params=[id,data,html??null,stamp||1];
   const guard=member?" AND EXISTS (SELECT 1 FROM shiban_managers WHERE token_hash=$5 AND id=$6 AND (scope='all' OR id=$7))":"";
   if(member)params.push(member,actor.id,d.managedBy||"root");
+  const update="UPDATE shiban_reviews SET serial_no=serial_no+1,body=$2::jsonb,html=COALESCE($3,html) WHERE id=$1 AND serial_no=$4"+guard;
+  if(previous)return history.replace(id,previous,update,params);
   const result=stamp
-    ?await pool.query("UPDATE shiban_reviews SET serial_no=serial_no+1,body=$2::jsonb,html=COALESCE($3,html) WHERE id=$1 AND serial_no=$4"+guard,params)
+    ?await pool.query(update,params)
     :await pool.query("INSERT INTO shiban_reviews(id,serial_no,body,html) SELECT $1,$4::int,$2::jsonb,$3 WHERE true"+guard+" ON CONFLICT DO NOTHING",params);
   return result.rowCount===1;
 }
@@ -104,6 +109,18 @@ const server=http.createServer(async(req,res)=>{
       if(pool)await pool.query("SELECT 1 FROM shiban_reviews LIMIT 1");
       return send(200,{service:"shiban",base,storage:cloud?"postgres":"local"});
     }
+    const past=req.url.match(/^\/api\/([a-f0-9]{32})\/history(?:\/([1-9]\d{0,8}))?$/);
+    if(past&&req.method==="GET"){
+      const id=past[1];
+      if(!owner)return error(403,"仅管理员可查看历史版本");
+      const draft=await loadDraft(id);
+      if(!canManage(actor,draft))return error(403,"稿件不可用");
+      if(!past[2])return send(200,{rev:draft.rev,keep:versions.keep,items:await history.list(id,draft)});
+      const n=Number(past[2]);
+      const item=n===draft.version?versions.archive(draft):n<draft.version?await history.read(id,n,false):null;
+      if(!item)return error(404,"该历史版本不可用，请刷新版本列表");
+      return send(200,{rev:draft.rev,item});
+    }
     const match=req.url.match(/^\/api\/([a-f0-9]{32}|new)(\/check)?$/);
     if(!match)return error(404,"地址无效");
     if(!pass||match[1]==="new"&&!owner)return error(403,"请检查审稿管理口令");
@@ -114,9 +131,9 @@ const server=http.createServer(async(req,res)=>{
       return send(200,{rev:h.rev});
     }
     let d;
-    const view=()=>({id,rev:d.rev,version:d.version,title:d.title,log:d.log,
+    const view=()=>({id,rev:d.rev,...versions.info(d),log:d.log,
       liveAI:!!(endpoint&&d.liveAI),remaining:Math.max(0,limit-(d.used||0)),
-      ...(owner?{link:base+"/#"+id+"."+d.key,configured:!!endpoint}:{html:req.method==="GET"?d.html:undefined,text:d.text})});
+      ...(owner?{link:base+"/#"+id+"."+d.key,configured:!!endpoint,history:true}:{html:req.method==="GET"?d.html:undefined,text:d.text,overlay:versions.overlay(d)})});
     if(req.method==="GET"){
       d=await loadDraft(id,!owner);
       if(!allowed(d))return error(403,"链接已停用或无效");
@@ -131,9 +148,16 @@ const server=http.createServer(async(req,res)=>{
     if(!d&&match[1]!=="new")return error(404,"审稿不存在");
     if(d&&!allowed(d))return error(403,"链接已失效");
     if(d&&b.rev!==d.rev)return error(409,"有更新，请先刷新意见后再提交");
+    if(d&&versions.stage(d)==="final"&&!(owner&&b.action==="rotate"))return error(423,"本稿已定稿，请联系站点所有者解锁。");
+    let previous;
     if(b.action==="publish"&&owner){
       if(typeof b.html!=="string"||!Array.isArray(b.text)||!b.text.every(t=>typeof t==="string"))return error(400,"稿件无效");
-      d={managedBy:d?(d.managedBy||"root"):actor.id,key:d?.key||token(),rev:(d?.rev||0)+1,version:(d?.version||0)+1,title:String(b.title).slice(0,100),html:b.html,text:b.text,log:d?.log||[],liveAI:!!d?.liveAI,used:0};
+      previous=d;d=versions.publish(d,b,actor.id,token());
+    }else if(b.action==="restore"&&d&&owner){
+      if(!Number.isSafeInteger(b.version)||b.version<1||b.version>=d.version)return error(400,"请选择已有历史版本");
+      const item=await history.read(id,b.version,true);
+      if(!item)return error(404,"该版本不可用，请刷新历史记录");
+      previous=d;d=versions.publish(d,item,actor.id,null,true);
     }else if(!d)return error(400,"请先建立审稿");
     else if(b.action==="rotate"&&owner){d.key=token();d.liveAI=false;d.rev++}
     else if(b.action==="liveAI"&&owner&&endpoint){d.liveAI=!d.liveAI;d.rev++}
@@ -161,9 +185,10 @@ const server=http.createServer(async(req,res)=>{
       if(d.log.length>=1500)return error(400,"审稿记录已满");
       d.log.push({version:d.version,action:b.action,i,old:d.text[i]||"",value:b.value,when:Date.now()});
       if(b.action==="edit")d.text[i]=b.value;
+      d.stage=b.action==="approve"?"approved":"editing";
       d.rev++;
     }
-    if(!await writeDraft(id,d,stamp,actor))return error(409,"有更新，请先刷新意见后再提交");
+    if(!await writeDraft(id,d,stamp,actor,previous))return error(409,"有更新，请先刷新意见后再提交");
     send(200,view());
   }catch(e){error(503,"暂时无法读写审稿，请检查服务、数据连接或请求格式。")}
 });

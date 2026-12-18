@@ -150,7 +150,7 @@ test("owner alone can grant, narrow and revoke. Member sessions and tokens lose 
   }
   assert.equal((await call("grant",root,grant)).status,200);
   const sid=(await oauth())["Set-Cookie"][1].split(";")[0];
-  for(const action of ["verify","reveal","scope","grant","lookup","members","revoke"]){
+  for(const action of ["verify","reveal","scope","grant","lookup","members","revoke","finalize","unlock"]){
     assert.equal((await call(action,sid,grant)).status,403);
   }
   const token=(await call("token",sid)).body.value;

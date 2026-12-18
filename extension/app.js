@@ -301,11 +301,40 @@ function readRoleStyle(){
 }
 $("role").onchange=readRoleStyle;
 $("role").innerHTML=Object.entries(roles).filter(([k])=>k!=="image").map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+// Keep the last unfinished paragraph separately from the committed article.
+let editEpoch=0;
+function loadPendingText(i,b){
+  const epoch=++editEpoch;
+  const recover=$("recoverText"),status=$("pendingTextState");
+  recover.hidden=true;status.textContent="";
+  if(!doc.offlineId){doc={...doc,offlineId:newDraftId()};save()}
+  if(!database)return;
+  try{
+    const req=database.transaction("local").objectStore("local").get("pendingText");
+    req.onsuccess=()=>{
+      const item=req.result;
+      if(epoch!==editEpoch||!item||item.draft!==doc.offlineId||item.i!==i||item.original!==b.text||item.text===b.text)return;
+      recover.hidden=false;status.textContent="上次有未完成的编辑";
+      recover.onclick=()=>{$("blockText").value=item.text;recover.hidden=true;status.textContent="已恢复，请核对后点完成"};
+    };
+  }catch{status.textContent="无法读取暂存文字"}
+}
+$("blockText").addEventListener("input",()=>{
+  const epoch=++editEpoch,status=$("pendingTextState");
+  $("recoverText").hidden=true;status.textContent="正在暂存…";
+  const failed=()=>{if(epoch===editEpoch)status.textContent="暂存失败，请先复制文字"};
+  try{
+    const tx=database.transaction("local","readwrite");
+    tx.objectStore("local").put({draft:doc.offlineId,i:index,original:doc.blocks[index].text,text:$("blockText").value},"pendingText");
+    tx.oncomplete=()=>{if(epoch===editEpoch)status.textContent="已暂存到本机 · 点完成后应用"};
+    tx.onabort=tx.onerror=failed;
+  }catch{failed()}
+});
 function edit(i){
   index=i;const b=doc.blocks[i],pic=b.type==="image";
   $("textFields").hidden=pic;$("imageFields").hidden=!pic;
   if(pic){$("photoPreview").src=b.src;$("replacePhoto").value=""}
-  else{$("role").value=b.type;$("blockText").value=b.text;readRoleStyle()}
+  else{$("role").value=b.type;$("blockText").value=b.text;readRoleStyle();loadPendingText(i,b)}
   const group=photoGroup(doc.blocks,i);
   $("up").disabled=!group.start;$("down").disabled=group.end===doc.blocks.length;$("del").disabled=doc.blocks.length===1;
   $("up").title=group.images?group.images.length+" 张照片和图注一起上移":"上移";
@@ -366,6 +395,12 @@ async function editAction(action){
       if(action==="newBlock"){added=end;blocks.splice(end,0,{type:"body",text:""})}
     }
     change({...doc,blocks,options});$("editDialog").close();
+    if(b.type!=="image"&&database){
+      try{
+        const store=database.transaction("local","readwrite").objectStore("local"),req=store.get("pendingText");
+        req.onsuccess=()=>{if(req.result?.draft===doc.offlineId&&req.result?.i===index)store.delete("pendingText")};
+      }catch{}
+    }
     if(action==="newBlock"){edit(added);$("blockText").focus()}
   }catch(e){message(e.message)}
 }

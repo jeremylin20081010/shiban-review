@@ -189,3 +189,12 @@ dialog.feature{max-height:91dvh;width:min(548px,95vw);overflow:auto;scrollbar-wi
 #designPreview p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
 .feature .hint{white-space:pre-line}
 @media(max-width:460px){.feature .featureLine{flex-wrap:wrap}dialog.feature{padding:18px 14px}.feature .actions{justify-content:stretch}.feature .actions button{flex:1}}
+
+#rvVersions .rvActions{margin:10px 0;gap:6px}
+#rvVersions select{flex:1 1 125px;min-width:0;max-width:100%;border:1px solid var(--line);padding:7px;border-radius:8px;color:inherit}
+#rvDiff{max-height:38vh;overflow:auto;font-size:14px}
+#rvDiff section{border-top:1px solid var(--line);padding-top:9px}
+#rvDiff del,#rvDiff ins{padding:2px 0;text-decoration:none}
+#rvDiff del{color:#9f3022;background:#ffebe5}
+#rvDiff ins{color:#106549;background:#dff5e5}
+#pendingTextState{display:block;color:var(--purple);margin-top:3px}

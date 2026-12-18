@@ -14,6 +14,7 @@ function cookie(req,name){
 }
 const hostCookie="__Host-shiban",flowCookie="__Host-shiban-flow";
 const setCookie=(name,value,age)=>name+"="+value+"; Path=/; HttpOnly; Secure; SameSite="+(name===flowCookie?"Lax":"Strict")+"; Max-Age="+age;
+const draftStage="COALESCE(body->>'stage', CASE WHEN (body->'log'-> -1->>'version')=body->>'version' THEN CASE WHEN (body->'log'-> -1->>'action')='approve' THEN 'approved' ELSE 'editing' END WHEN (body->>'version')::int>1 THEN 'review' ELSE 'pending' END)";
 const assets={"/admin/":["index.html","text/html"],"/admin/admin.css":["admin.css","text/css"],"/admin/admin.js":["admin.js","text/javascript"]};
 function createAdmin({pool,base,admin,env,request=fetch}){
   const ownerId=env.SHIBAN_OWNER_ID,client=env.GITHUB_CLIENT_ID,secret=env.GITHUB_CLIENT_SECRET;
@@ -127,7 +128,7 @@ function createAdmin({pool,base,admin,env,request=fetch}){
     if(!user)return fail(401,"登录已失效，请重新登录。");
     if(b.action==="drafts"){
       const after=typeof b.after==="string"?b.after:"";
-      const {rows}=await pool.query("SELECT id,body->>'title' AS title,body->>'version' AS version,(body->>'rev')::int AS rev,body->>'managedBy' AS author FROM shiban_reviews WHERE id>$1 AND ($2='all' OR body->>'managedBy'=$3) ORDER BY id LIMIT 51",[after,user.scope,user.id]);
+      const {rows}=await pool.query("SELECT id,body->>'title' AS title,body->>'version' AS version,(body->>'rev')::int AS rev,body->>'managedBy' AS author,"+draftStage+" AS stage FROM shiban_reviews WHERE id>$1 AND ($2='all' OR body->>'managedBy'=$3) ORDER BY id LIMIT 51",[after,user.scope,user.id]);
       return ok({items:rows.slice(0,50),more:rows.length>50});
     }
     if(b.action==="link"||b.action==="rotate"){
@@ -146,6 +147,13 @@ function createAdmin({pool,base,admin,env,request=fetch}){
       return row?ok({value}):forbidden();
     }
     if(!user.owner)return forbidden();
+    if(b.action==="finalize"||b.action==="unlock"){
+      if(!/^[a-f0-9]{32}$/.test(b.id)||!Number.isInteger(b.rev))return forbidden();
+      const lock=b.action==="finalize";
+      const row=await one("UPDATE shiban_reviews SET serial_no=serial_no+1,body=body||jsonb_build_object('stage',$3::text,'rev',$2::int+1,'liveAI',false) WHERE id=$1 AND (body->>'rev')::int=$2 AND "+draftStage+"=$4 RETURNING id",
+        [b.id,b.rev,lock?"final":"approved",lock?"approved":"final"]);
+      return row?ok({}):fail(409,"稿件发生变化，或该版本还未通过审核。请刷新。");
+    }
     if(b.action==="verify")return start(res,send,hash);
     if(b.action==="reveal"){
       const row=await one("UPDATE shiban_sessions SET reveal_until=NULL WHERE hash=$1 AND account=$2 AND expires>now() AND reveal_until>now() RETURNING account",[hash,ownerId]);

@@ -2,7 +2,7 @@
   <img src="extension/icon128.png" width="72" height="72" alt="拾版图标">
 </p>
 
-<h1 align="center">拾版 · 秀米图文工作台 v1.12.0</h1>
+<h1 align="center">拾版 · 秀米图文工作台 v1.13.0</h1>
 
 <p align="center">把文稿和照片排成公众号图文，核对原文，再用同一条链接送审和更新。</p>
 
@@ -18,11 +18,12 @@
 
 **第一次使用**请从下方安装 Chrome 插件。排版、校对和导出都可在本机完成，无需 API Key。只想试用文章 JSON 和模板设计，可以直接打开网页版。
 
-## v1.12.0 有哪些变化
+## v1.13.0 有哪些变化
 
-- **分配审稿权限**　站点所有者使用 GitHub 登录，按账号授权「仅自己的」或「全部稿件」。受邀管理员使用独立口令，老师仍可按原链接审稿。
-- **保护管理口令**　总口令仅限所有者再次确认身份后限时查看。撤回个人权限不会中断老师的审稿链接。
-- **迁移网页版密钥**　从原浏览器打开创作台，旧 API Key 加密并校验成功后会显示「已加密保存」。请保留站点数据。[完整更新日志与升级说明](CHANGELOG.md)
+- **版本对比和恢复**　在「送审 → 历史版本与修改对比」选两版核对文案。恢复历史版会生成待复审的新版本，保留原链接，本机工程不变。
+- **审核和定稿**　老师提交意见后进入修改中。确认通过后，站点所有者可在[审稿管理台](https://shiban-review.onrender.com/admin/)锁定或解锁定稿。
+- **暂存输入**　完整插件在本机保留最近一段未完成的编辑。审阅者未提交的输入可在同一标签页刷新后恢复。点「保存改文」或「批注」才会提交。
+- **Windows 插件代码同步**　可选安装[同步工具](sync/README.md)。启用后跟随这个仓库的 `main`，无需等待 Release。只更新完整插件代码，不上传本地稿件。[完整更新日志](CHANGELOG.md)
 
 ## 安装 Chrome 插件
 
@@ -30,7 +31,7 @@
 2. 在地址栏打开 `chrome://extensions/`，开启右上角的「开发者模式」，点击「加载已解压的扩展程序」。
 3. 选中解压后的 **`extension/`** 文件夹。打开这一层就能看到 `manifest.json`。点击 Chrome 工具栏中的拾版图标，打开工作台。[Chrome 安装示例](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
 
-> 仓库中还有一个 `studio/` 目录，对应独立创作台。需要抓取秀米模板、校对和送审时，请加载 `extension/`。安装后点「使用帮助 → 打开完整使用手册」，也可在解压目录中打开 `extension/manual.html`。第 9 节讲送审，第 12 节讲管理员授权，第 13 节讲密钥迁移。
+> 仓库中还有一个 `studio/` 目录，对应独立创作台。需要抓取秀米模板、校对和送审时，请加载 `extension/`。安装后点「使用帮助 → 打开完整使用手册」，也可在解压目录中打开 `extension/manual.html`。第 9 节讲送审，第 12 节讲管理员授权，第 13 节讲密钥迁移，第 14 节讲对比、回退和锁定。
 
 ## 排好一篇推文
 
@@ -52,6 +53,13 @@
 4. **更新同一条链接**　点「送审 → 刷新意见」，核对老师的改文，按需「采纳到本稿」。修改完成后点「更新原链接」，老师刷新页面即可查看新版。
 
 > 审稿链接包含访问凭据，只发给审核人。误发时可点「停用旧链接并换新」。管理口令只供作者使用。需要离线审阅时，在「链接管理与离线审阅」中导出审稿网页，老师审完下载反馈文件发回即可。
+
+### 退回旧稿或确认定稿
+
+1. 打开原工程，点「送审 → 刷新意见 → 历史版本与修改对比」。左侧选一版，右侧选另一版，点「对比文字」。配图标记可以提示张数或顺序变化，请在预览中核对实际版式。
+2. 需要退回时选左侧旧版，核实版本号后恢复。当前审稿副本也会归档。保留当前版和最近 5 个历史版，移出范围的版本会被替换。上线前没有留存的旧稿无法补回。长期留存请另存 `.shiban`。
+3. 恢复只影响在线审稿副本。再发布前请核对本机工程，避免把线上恢复的版本覆盖掉。老师确认后，所有者在管理台点「锁定定稿」。锁定期间仍可阅读和更换链接，其他人无法再改文、批注或发布新版。
+4. 自建服务升级时同时部署 `versions.cjs`。云端会自动建版本表，数据库账号需要建表权限。历史图文占用额外空间，请留意存储额度。
 
 ## 管理员与稿件权限
 
@@ -96,14 +104,16 @@
 
 ## 升级与发布
 
-**升级已安装的插件**　先备份 `.shiban` 工程并关闭旧工作台。从 [Releases](https://github.com/jeremylin20081010/shiban-review/releases/latest) 核对版本并下载源码包，解压后将 `extension/` **里面的内容**复制到原插件目录。在 `chrome://extensions/` 点拾版的重新加载按钮，再打开工作台。请沿用原目录和 Chrome 用户配置，避免卸载扩展或清除本地数据。
+**可选自动同步**　仅适用于 Windows 上手动加载的完整插件。下载 [main 源码包](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)并解压，按[首次设置说明](sync/README.md)运行 `sync/Sync.cmd`。确认后创建当前用户的计划任务，每 30 分钟检查一次代码。也可以继续只用正式版。
+
+**手动升级已安装的插件**　先备份 `.shiban` 工程并关闭旧工作台。从 [Releases](https://github.com/jeremylin20081010/shiban-review/releases/latest) 核对版本并下载源码包，解压后将 `extension/` **里面的内容**复制到原插件目录。在 `chrome://extensions/` 点拾版的重新加载按钮，再打开工作台。请沿用原目录和 Chrome 用户配置，避免卸载扩展或清除本地数据。
 
 <details>
 <summary>维护者 · 发布新版、运行测试与部署</summary>
 
 1. 同步[完整插件](extension/manifest.json)、[创作台扩展](studio/manifest.json)和[服务端](package.json)的版本号，更新工作台、手册和[更新日志](CHANGELOG.md)。提交前检查文件中没有密钥、数据库连接串、管理口令或真实稿件。
 2. 在仓库根目录使用 Node.js 24 运行 `node --test`。在 Chrome 中复核导入、排版、送审与工程重开。
-3. 确认目标提交已进入 `main`，打开[新建 Release](https://github.com/jeremylin20081010/shiban-review/releases/new)。在 **Choose a tag** 中新建与插件版本匹配的标签，如 `v1.12.0`，**Target** 选 `main`。从更新日志摘录本版变更和升级方法，填写标题和说明。正式发布时取消 **This is a pre-release**，选中 **Set as latest release**，核对后点 **Publish release**。[GitHub 发布指南](https://docs.github.com/zh/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+3. 确认目标提交已进入 `main`，打开[新建 Release](https://github.com/jeremylin20081010/shiban-review/releases/new)。在 **Choose a tag** 中新建与插件版本匹配的标签，如 `v1.13.0`，**Target** 选 `main`。从更新日志摘录本版变更和升级方法，填写标题和说明。正式发布时取消 **This is a pre-release**，选中 **Set as latest release**，核对后点 **Publish release**。[GitHub 发布指南](https://docs.github.com/zh/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 4. [GitHub 会提供该标签的源码包](https://docs.github.com/zh/repositories/releasing-projects-on-github/about-releases)。若另附插件专用 ZIP，请只打包 `extension/` 中的文件，确保解压后可直接看到 `manifest.json`。发布 Release 后，已解压的插件仍需手动更新。
 
 审稿服务由 [server.cjs](server.cjs) 提供，部署配置见 [render.yaml](render.yaml)。当前站点通过 Render 从 `main` 部署，审稿数据存入 Neon PostgreSQL。部署时在托管平台设置 `REVIEW_POSTGRES`、`DATABASE_URL` 和 `REVIEW_ADMIN`。只使用本地排版与校对时无需部署服务。
