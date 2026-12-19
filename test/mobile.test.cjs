@@ -82,8 +82,10 @@ async function fixture(){
     form.querySelector(".swz").onclick=()=>{submitted=form.elements.query.value};
     const home="https://weixin.sogou.com/";
     check(submitWxKeyword("北京大学",host,home)==="sent"&&submitted==="北京大学","native search form");
+    form.action="https://weixin.sogou.com/search";
+    check(submitWxKeyword("校园",host,home)==="sent"&&submitted==="校园","form controls search path");
     form.action="https://example.org/weixin";
-    check(submitWxKeyword("别的词",host,home)==="missing"&&submitted==="北京大学","ignore external form");
+    check(submitWxKeyword("别的词",host,home)==="missing"&&submitted==="校园","ignore external form");
     check(submitWxKeyword("别的词",host,home+"antispider/")==="moved","ignore verification");
     const page=document.createElement("template");
     page.innerHTML=`<div class="all-time-y2">以下内容来自微信公众平台</div>
@@ -197,6 +199,12 @@ if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github
         remove:async()=>{} // The entire session is closed in finally.
       }};
       const runOn=async(id,fn,args=[])=>{
+        if(fn.name==="submitWxKeyword"){
+          const meta=await execute(`const f=document.forms[0];if(!f)return null;
+            const action=new URL(f.action);return [action.origin,action.pathname.slice(0,60),f.method,
+              Array.from(f.elements).slice(0,12).map(el=>[el.type,el.name,el.className].join("/")).join(" ")];`);
+          t.diagnostic("Search form structure: "+JSON.stringify(meta));
+        }
         const result=await execute("return ("+fn.toString()+").apply(null,arguments)",args);
         if(fn.name==="submitWxKeyword"){
           t.diagnostic("Search form state: "+result);
@@ -212,6 +220,8 @@ if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github
       let result;
       try{result=await B.query("北京大学",1,AbortSignal.timeout(30000))}
       catch(e){
+        const u=new URL(await request("GET",session+"/url"));
+        t.diagnostic("Search destination: "+u.origin+u.pathname.slice(0,70)+" "+[...u.searchParams.keys()].slice(0,12));
         if(e.pause)return t.skip("Search provider requested verification");
         if(/未能识别公众号署名/.test(e.message))throw e;
         const info=await execute("return [document.body?.innerText.length,document.forms.length,document.querySelectorAll('li').length]");
