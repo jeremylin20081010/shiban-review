@@ -44,8 +44,14 @@ const WxLibrary=(()=>{
   function resultLink(raw){
     const direct=link(raw);if(direct)return direct;
     try{
+      if(typeof raw!=="string"||raw.length>6000)return "";
       const u=new URL(raw);
-      if(u.protocol==="http:"&&u.hostname==="weixin.sogou.com")u.protocol="https:";
+      if(u.protocol==="http:"&&["weixin.sogou.com","mp.weixin.qq.com"].includes(u.hostname))u.protocol="https:";
+      // A public search result may lead to a temporary WeChat URL. Only the
+      // canonical URL found on the article may enter the exported collection.
+      if(u.origin==="https://mp.weixin.qq.com"&&!u.username&&!u.password&&u.pathname==="/s"&&
+        /^\d+$/.test(u.searchParams.get("src"))&&u.searchParams.get("signature")&&
+        [...u.searchParams.keys()].every(k=>["src","timestamp","ver","signature","new","scene"].includes(k)))return u.href;
       return u.origin==="https://weixin.sogou.com"&&!u.username&&!u.password&&u.pathname==="/link"&&
         u.searchParams.has("url")&&u.href.length<6000?u.href:"";
     }catch{return ""}
@@ -55,18 +61,22 @@ const WxLibrary=(()=>{
       .map(s=>link(s.replace(/[),.;]+$/,""))).filter(Boolean))];
   }
   function searchUrl(word,page){
-    const q=new URLSearchParams({type:"2",ie:"utf8",query:word,page:String(page)});
+    const q=new URLSearchParams({type:"2",query:word,ie:"utf8"});
+    if(Number(page)>1)q.set("page",String(page));
     return "https://weixin.sogou.com/weixin?"+q;
   }
-  function publicAccounts(rows){
+  function publicAccounts(rows,word=""){
     const accounts=new Map();
     for(const row of rows){
       const id=normalize(row.account);
-      if(!id||!resultLink(row.url))continue;
+      if(!id)continue;
       if(!accounts.has(id))accounts.set(id,{id,name:row.account,example:row.title,seeds:[]});
-      accounts.get(id).seeds.push(row);
+      const url=resultLink(row.url);
+      if(url)accounts.get(id).seeds.push({...row,url});
     }
-    return [...accounts.values()];
+    const needle=normalize(word);
+    const rank=a=>a.id===needle?0:a.id.includes(needle)?1:2;
+    return [...accounts.values()].sort((a,b)=>rank(a)-rank(b));
   }
   function apiPage(data,accounts){
     if(!Array.isArray(data?.items)||typeof data.has_more!=="boolean")throw Error("历史数据返回格式异常，未继续请求。");
@@ -196,6 +206,8 @@ const WxLibrary=(()=>{
         pages.shift();continue;
       }
       source.last=stamp;
+      if(part.unlinked?.some(row=>normalize(row.account)===source.id))
+        q.notes.push(source.name+" 有署名但缺少可读取的原文链接，可在微信复制文章链接补充。");
       if(part.invalid)q.notes.push(source.name+" 有 "+part.invalid+" 条缺少可用的公开文章链接。");
       for(const row of part.rows){
         if(!paid&&normalize(row.account)!==source.id)continue;

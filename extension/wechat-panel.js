@@ -6,7 +6,12 @@
   const notice=(msg,bad=false)=>{
     $("wxStatus").textContent=msg;$("wxStatus").classList.toggle("wxError",bad);
   };
-  const lock=["wxReopen","wxSearch","wxPaid","wxKey","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxCap","wxImport","wxStyle"];
+  let retry=null;
+  function feedback(msg,bad=false){
+    $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
+    $("wxRecovery").hidden=paid.checked||!bad;
+  }
+  const lock=["wxOpenPage","wxReadPage","wxReopen","wxSearch","wxPaid","wxKey","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxCap","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work;
@@ -68,24 +73,31 @@
     $("wxStats").textContent=stats.join(" · ");paper.parentElement.scrollTop=0;
   }
   function resetSearch(){
-    query="";next=null;accountMap.clear();$("wxAccounts").replaceChildren();controls();
+    query="";next=retry=null;feedback("");accountMap.clear();$("wxAccounts").replaceChildren();controls();
   }
   function displayAccounts(list){
     for(const a of list){
       const known=accountMap.get(a.id);
-      if(known){if(a.seeds)known.a.seeds.push(...a.seeds);continue}
+      if(known){
+        if(a.seeds?.length){
+          if(!known.a.seeds.length)known.sub.textContent=a.example||a.name;
+          known.a.seeds.push(...a.seeds);
+        }
+        continue;
+      }
       const box=document.createElement("input"),row=document.createElement("label"),info=document.createElement("span"),sub=document.createElement("small");
-      box.type="checkbox";info.textContent=a.name;sub.textContent=a.example||a.id;
-      info.append(sub);row.append(box,info);$("wxAccounts").append(row);accountMap.set(a.id,{box,a});
+      box.type="checkbox";info.textContent=a.name;sub.textContent=a.seeds&&!a.seeds.length?"已识别署名，批量读取时将重新查找文章":a.example||a.id;
+      info.append(sub);row.append(box,info);$("wxAccounts").append(row);accountMap.set(a.id,{box,a,sub});
     }
   }
-  async function action(fn){
+  async function action(fn,searching=false){
     if(work)return;
     work=new AbortController();controls();
     try{await fn(work.signal)}
     catch(e){
       const msg=work.signal.aborted?"已暂停，已读文章仍可导出。":e.name==="TypeError"||e.name==="TimeoutError"?"网络或权限异常，请稍后再试。":e.message;
-      refresh(msg,true);
+      if(searching)feedback(work.signal.aborted?"已停止搜索。":msg,true);
+      else refresh(msg,true);
     }finally{work=null;controls()}
   }
   function cap(){
@@ -104,26 +116,43 @@
       $("wxKey").placeholder="已在本机加密保存，留空沿用";
     }
   }
-  function search(more){
+  function search(more,mode="auto"){
     action(async signal=>{
       const word=$("wxKeyword").value.trim(),api=paid.checked;
       if(!word)throw Error("请输入公众号名称或感兴趣的主题。");
+      if(mode!=="auto"&&api)throw Error("请先切回免费公开搜索。");
       if(more&&(!next||word!==query))throw Error("关键词已变化，请重新搜索。");
-      if(!more)resetSearch();
+      const resume=mode!=="auto"&&retry?.word===word;
+      const cursor=resume?retry.cursor:more?next:api?"":1;
+      if(!more&&!resume)resetSearch();
+      retry={word,cursor};
+      feedback("正在查询「"+word+"」…");
       const key=await access(api,1);signal.throwIfAborted();
-      notice("正在查找相关公众号…");
-      const cursor=more?next:api?"":1;
+      let detail="";
       if(api){
         const res=await B.request(key,{keyword:word,cursor},signal);
         signal.throwIfAborted();await remember(key);
         displayAccounts(res.rows);next=res.next!==cursor?res.next:"";
       }else{
-        const res=await B.query(word,cursor,signal);signal.throwIfAborted();
-        displayAccounts(W.publicAccounts(res.rows));next=res.more?cursor+1:null;
+        if(mode==="open"){
+          await B.openSearch(word,cursor);
+          feedback("已打开「"+word+"」的搜索页。请在看到结果后点「读取此页」。",true);return;
+        }
+        const res=await (mode==="read"?B.readOpened:B.query)(word,cursor,signal);
+        signal.throwIfAborted();
+        const list=W.publicAccounts([...res.rows,...(res.unlinked||[])],word);
+        displayAccounts(list);next=res.more?cursor+1:null;
+        const namedOnly=list.filter(a=>!a.seeds.length).length;
+        detail="本页识别 "+list.length+" 个署名，"+res.rows.length+" 条可用文章链接。";
+        if(namedOnly)detail+=namedOnly+" 个署名需重新查找文章。";
+        if(!list.length){
+          query=word;
+          feedback("搜狗微信本页没有返回相关结果。请打开搜索页核对，或换个关键词。",true);return;
+        }
       }
-      query=word;
-      notice(accountMap.size?"找到 "+accountMap.size+" 个候选账号。勾选后按发布日期读取。":"未找到可识别的账号，请换关键词或粘贴文章链接。");
-    });
+      query=word;retry=null;
+      feedback(accountMap.size?detail+"共 "+accountMap.size+" 个候选账号，请勾选。":"历史列表未返回匹配的公众号。",!accountMap.size);
+    },true);
   }
   async function start(signal,resume){
     const accounts=[...accountMap.values()].filter(x=>x.box.checked).map(x=>x.a);
@@ -145,7 +174,7 @@
         await remember(key);return result;
       }
       const data=await B.query(source.name,source.next,signal);
-      return {rows:data.rows,next:data.more?source.next+1:null};
+      return {rows:data.rows,unlinked:data.unlinked,next:data.more?source.next+1:null};
     };
     controls();refresh("开始读取已选范围…");
     await W.run(job,{page,read:B.collect,signal,quota,update:refresh,
@@ -176,6 +205,8 @@
     if(paid.checked)KeyStore.has(B.vault).then(ok=>{if(ok)$("wxKey").placeholder="已在本机加密保存，留空沿用"}).catch(()=>{});
   };
   $("wxKeyword").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)search(false)};
+  on("wxOpenPage",()=>search(false,"open"));
+  on("wxReadPage",()=>search(false,"read"));
   on("wxSearch",()=>search(false));on("wxMore",()=>search(true));
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));

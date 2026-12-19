@@ -95,6 +95,12 @@
       <input hidden type="file" id="wxFile" accept=".json">
       <div class="wxRow"><input id="wxKeyword" placeholder="输入账号名或主题，例如高校团委" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜索</button></div>
       <p id="wxHint">免费搜索会在 Chrome 临时标签页打开搜狗微信，按公开文章的署名找号。只覆盖搜到的文章，可能漏收。</p>
+      <p id="wxFeedback" role="status"></p>
+      <div id="wxRecovery" class="wxRow" hidden>
+        <button class="outline" id="wxOpenPage">打开搜索页</button>
+        <button class="outline" id="wxReadPage">读取此页</button>
+        <small>等搜狗微信显示结果后，回到拾版点「读取此页」。只读取本次打开的页面。</small>
+      </div>
       <details id="wxConfig"><summary>可选 · 从历史发文列表查找</summary>
         <label><input type="checkbox" id="wxPaid">使用极媒数据（第三方，按次收费）</label>
         <div id="wxBilling" hidden>

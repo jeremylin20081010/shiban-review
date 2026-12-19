@@ -51,16 +51,42 @@ test("public keyword search groups accounts, reads exact matches across pages, a
 test("search reader uses the public byline, ignores sidebar and reports challenges",()=>{
   const reader=new Function("WxLibrary",browser+"\nreturn readWxSearch;")(W);
   // Chrome serializes the isolated reader without the surrounding extension scripts.
-  const read=new Function("document","location","return ("+reader.toString()+")();");
-  const page={hostname:"weixin.sogou.com",pathname:"/weixin"};
-  const card={querySelector:s=>s.startsWith("h3")?{innerText:"图文",href:a}:s.includes("all-time-y2")?{textContent:account}:null};
-  const doc={body:{innerText:"校园动态"},querySelector:()=>null,querySelectorAll:s=>s.includes(".news-list")?[card]:[]};
-  assert.equal(read(doc,page).rows[0].account,account);
-  assert.equal(read({...doc,body:{innerText:"请输入验证码"},querySelectorAll:()=>[]},page).limited,true);
+  const read=new Function("return ("+reader.toString()+");")();
+  const url=W.searchUrl("北京大学",1);
+  const anchor={textContent:"图文",getAttribute:k=>k==="href"?"/link?url=sample":null};
+  const publisher={textContent:account,getAttribute:()=>null};
+  const card={closest:s=>s.startsWith("li")?card:null,querySelector:s=>s.startsWith("h3")?anchor:s.includes("all-time-y2")?publisher:null};
+  const doc={body:{innerText:"图文摘要中未找到相关结果"},querySelector:()=>null,querySelectorAll:s=>s.includes(".news-list")?[card]:[]};
+  const result=read(doc,url);
+  assert.equal(result.rows[0].account,account);
+  assert.equal(result.rows[0].url,"https://weixin.sogou.com/link?url=sample");
+  assert.equal(result.empty,false);
+  const blank=innerText=>read({...doc,body:{innerText},querySelectorAll:()=>[]},url);
+  assert.equal(blank("请输入验证码").limited,true);
+  assert.equal(blank("未找到相关结果").empty,true);
+  assert.equal(blank("正在加载").empty,false);
+  assert.equal(read(doc,"https://weixin.sogou.com/antispider/").limited,true);
+});
+test("retain bylines without reusable URLs, sort exact names first and keep unsafe URLs out of the queue",()=>{
+  const url=W.searchUrl("北京大学",1);
+  assert.equal(new URL(url).searchParams.get("query"),"北京大学");
+  assert.equal(new URL(W.searchUrl("北京大学",2)).searchParams.get("page"),"2");
+  const rows=[{account:"校园",url:a},{account:"北京大学图书馆",url:"javascript:alert(1)"},
+    {account:"北京大学",url:""},{account:"北 京 大 学",url:b}];
+  const people=W.publicAccounts(rows,"北京大学");
+  assert.deepEqual(people.map(x=>x.name),["北京大学","北京大学图书馆","校园"]);
+  const job=W.batch(period,people,[],false);
+  assert.deepEqual(job.queue.todo.map(x=>x.url),[b,a]);
+  assert.equal(job.pages.length,3);
+  assert.doesNotMatch(JSON.stringify(people),/javascript:/);
 });
 test("an article reached through a temporary search URL must expose a public permalink",()=>{
   const q=W.createQueue(period);
   const temp="https://mp.weixin.qq.com/s?src=search&signature=temporary";
+  const signed="http://mp.weixin.qq.com/s?src=11&timestamp=1750000000&ver=1&signature=temporary";
+  assert.ok(W.resultLink(signed).startsWith("https://mp.weixin.qq.com/s?"));
+  assert.equal(W.resultLink(signed+"&pass_ticket=forbidden"),"");
+  assert.equal(W.link(signed),"");
   const postMeta=post(temp);
   assert.throws(()=>q.inspect({},postMeta));
   const source=q.inspect({account},{...postMeta,canonical:"https://example.org/s/entry",shared:a+"?scene=20"});
@@ -137,6 +163,28 @@ test("background search closes only its own tab and preserves a foregrounded tab
   active=true;
   await assert.rejects(()=>B.query("校园",2,signal),e=>e.pause===true);
   assert.deepEqual(closed,[456]);
+});
+
+test("recover a slow search on the tab opened for this exact keyword without closing user tabs",async()=>{
+  let current,reads=0;
+  const removed=[];
+  const chrome={windows:{getAll:async()=>[{id:10}],update:async()=>{}},tabs:{
+    create:async({url,active})=>current={id:active?34:35,url,active,status:"loading"},
+    get:async()=>current,remove:async id=>{removed.push(id)}
+  }};
+  const runOn=async()=>[{result:++reads===1?{rows:[],empty:false}:{rows:[post(a),{...post(b),url:"",account:"仅有署名"}]}}];
+  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
+  const signal=new AbortController().signal;
+  const found=await B.query("北京大学",1,signal);
+  assert.equal(found.rows.length,1);assert.equal(found.unlinked[0].account,"仅有署名");
+  assert.equal(reads,3);
+  await B.openSearch("北京大学",1);
+  assert.equal((await B.readOpened("北京大学",1,signal)).rows.length,1);
+  current.url=W.searchUrl("其他词",1);current.status="complete";
+  await assert.rejects(()=>B.readOpened("北京大学",1,signal),/关键词/);
+  current.url="https://weixin.sogou.com/antispider/";
+  await assert.rejects(()=>B.readOpened("北京大学",1,signal),e=>e.pause===true);
+  assert.deepEqual(removed,[35]);
 });
 
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{
