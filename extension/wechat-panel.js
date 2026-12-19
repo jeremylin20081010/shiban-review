@@ -73,7 +73,7 @@
     $("wxStats").textContent=stats.join(" · ");paper.parentElement.scrollTop=0;
   }
   function resetSearch(){
-    query="";next=retry=null;feedback("");accountMap.clear();$("wxAccounts").replaceChildren();controls();
+    query="";next=retry=null;feedback("");$("wxOpenPage").textContent="打开搜索页";accountMap.clear();$("wxAccounts").replaceChildren();controls();
   }
   function displayAccounts(list){
     for(const a of list){
@@ -96,6 +96,7 @@
     try{await fn(work.signal)}
     catch(e){
       const msg=work.signal.aborted?"已暂停，已读文章仍可导出。":e.name==="TypeError"||e.name==="TimeoutError"?"网络或权限异常，请稍后再试。":e.message;
+      if(searching)$("wxOpenPage").textContent=e.verify?"查看验证页":"打开搜索页";
       if(searching)feedback(work.signal.aborted?"已停止搜索。":msg,true);
       else refresh(msg,true);
     }finally{work=null;controls()}
@@ -135,7 +136,10 @@
         displayAccounts(res.rows);next=res.next!==cursor?res.next:"";
       }else{
         if(mode==="open"){
-          await B.openSearch(word,cursor);
+          const existing=await B.openSearch(word,cursor);
+          if(existing==="retained"){
+            feedback("已切回原搜索页。请在搜狗完成验证，看到文章列表后点「读取此页」。",true);return;
+          }
           feedback(cursor===1?"请在搜狗微信输入「"+word+"」，点「搜文章」。看到结果后回到这里点「读取此页」。":"已打开第 "+cursor+" 页。请在看到结果后点「读取此页」。",true);return;
         }
         const res=await (mode==="read"?B.readOpened:B.query)(word,cursor,signal);

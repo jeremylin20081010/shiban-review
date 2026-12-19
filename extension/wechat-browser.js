@@ -126,6 +126,8 @@ const WxBrowser=(()=>{
   function searchPage(u){
     return u.origin==="https://www.sogou.com"&&/^\/iweixin\/?$/.test(u.pathname)&&u.searchParams.has("query");
   }
+  const verificationPage=u=>u.origin==="https://www.sogou.com"&&/^\/(?:captcha|antispider|verify)(?:\/|$)/i.test(u.pathname);
+  const verifySearch=()=>Object.assign(Error("搜狗要求验证，搜索页已保留。请完成验证，看到结果后点「读取此页」。批量任务请点「继续」。"),{pause:true,keep:true,verify:true});
   function searchResults(data){
     const rows=[],unlinked=[];
     for(const row of data.rows||[]){
@@ -153,7 +155,7 @@ const WxBrowser=(()=>{
       const u=new URL(tab.url);
       if(manual&&u.href==="https://weixin.sogou.com/")throw Error("请在搜狗微信用相同关键词搜文章，等结果显示后再读取。");
       if(!searchPage(u)){
-        if(/captcha|antispider|verify/i.test(u.pathname))throw limited();
+        if(verificationPage(u))throw verifySearch();
         if(tab.status==="loading")continue;
         throw Error("当前页面不是搜狗微信的搜索结果，请重新打开搜索页。");
       }
@@ -171,7 +173,7 @@ const WxBrowser=(()=>{
       const data=frame?.result;
       if(!data)continue;
       observed=true;
-      if(data.limited)throw limited();
+      if(data.limited)throw verifySearch();
       if(data.rows?.length){
         // Results can appear before slow images finish. Never wait on those images.
         if(tab.status==="complete"||last?.rows?.length===data.rows.length)return searchResults(data);
@@ -188,8 +190,26 @@ const WxBrowser=(()=>{
   }
   // Only re-read the specific tab the user requested, never an unrelated tab.
   let opened;
+  async function retained(url){
+    if(!opened?.verify||opened.url!==url)return;
+    const current=opened;
+    let tab;
+    try{tab=await chrome.tabs.get(current.id)}catch{}
+    if(tab?.url){
+      const u=new URL(tab.url),expected=new URL(url);
+      if(verificationPage(u)||searchPage(u)&&u.searchParams.get("query")===expected.searchParams.get("query")&&
+        (u.searchParams.get("page")||"1")===(expected.searchParams.get("page")||"1"))return tab;
+    }
+    if(opened===current)opened=null;
+  }
   async function openSearch(word,page){
     const url=W.searchUrl(word,page);
+    const existing=await retained(url);
+    if(existing){
+      await chrome.tabs.update(existing.id,{active:true});
+      await chrome.windows.update(existing.windowId,{focused:true});
+      return "retained";
+    }
     const start=Number(page)===1?"https://weixin.sogou.com/":url;
     const [win]=await chrome.windows.getAll({windowTypes:["normal"]});
     let tab;
@@ -206,7 +226,10 @@ const WxBrowser=(()=>{
   async function readOpened(word,page,signal){
     const url=W.searchUrl(word,page);
     if(!opened||opened.url!==url)throw Error("请先用当前关键词点「打开搜索页」。");
-    return readList(opened.id,url,signal,true);
+    const current=opened;
+    const results=await readList(current.id,url,signal,true);
+    current.verify=false;
+    return results;
   }
   async function visit(url,search,signal,work){
     const windows=await chrome.windows.getAll({windowTypes:["normal"]});
@@ -218,7 +241,7 @@ const WxBrowser=(()=>{
       if(search){
         try{return await readList(tab.id,url,signal)}
         catch(e){
-          if(e.keep){foreground=true;opened={id:tab.id,url}}
+          if(e.keep){foreground=true;opened={id:tab.id,url,verify:!!e.verify}}
           throw e;
         }
       }
@@ -252,7 +275,9 @@ const WxBrowser=(()=>{
     }
   }
   async function query(word,page,signal){
-    return visit(W.searchUrl(word,page),true,signal);
+    const url=W.searchUrl(word,page);
+    if(await retained(url))return readOpened(word,page,signal);
+    return visit(url,true,signal);
   }
   function prepare(reading,header,capture){
     if(!reading||reading.error||(!reading.rows?.length&&!reading.assets?.length))throw Error("正文为空、受限或超出插件容量。");

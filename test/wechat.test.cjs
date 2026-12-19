@@ -188,9 +188,29 @@ test("recover a slow search on the tab opened for this exact keyword without clo
   assert.equal((await B.readOpened("北京大学",1,signal)).rows.length,1);
   current.url=W.searchUrl("其他词",1);current.status="complete";
   await assert.rejects(()=>B.readOpened("北京大学",1,signal),/关键词/);
-  current.url="https://weixin.sogou.com/antispider/";
+  current.url="https://www.sogou.com/captcha/";
   await assert.rejects(()=>B.readOpened("北京大学",1,signal),e=>e.pause===true);
   assert.deepEqual(removed,[35]);
+});
+
+test("verification stops navigation and resumes on the exact same tab after a manual check",async()=>{
+  let tabs=0,current,activated,reads=0;
+  const removed=[];
+  const chrome={windows:{getAll:async()=>[{id:1}],update:async()=>{}},tabs:{
+    create:async()=>current={id:++tabs,windowId:1,url:"https://www.sogou.com/captcha/",active:false,status:"complete"},
+    get:async()=>current,update:async(id,opts)=>{assert.equal(opts.active,true);activated=id},remove:async id=>removed.push(id)
+  }};
+  const runOn=async id=>{assert.equal(id,1);reads++;return [{result:{rows:[post(a)]}}]};
+  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
+  const signal=new AbortController().signal;
+  await assert.rejects(()=>B.query("北京大学",1,signal),e=>e.verify&&e.pause);
+  assert.equal(await B.openSearch("北京大学",1),"retained");
+  assert.equal(activated,1);
+  await assert.rejects(()=>B.readOpened("北京大学",1,signal),e=>e.verify&&e.pause);
+  assert.equal(reads,0);
+  current.url=W.searchUrl("北京大学",1);
+  assert.equal((await B.readOpened("北京大学",1,signal)).rows[0].url,a);
+  assert.equal(tabs,1);assert.equal(reads,1);assert.deepEqual(removed,[]);
 });
 
 test("new search endpoint, page number and optional host permission agree",async()=>{
