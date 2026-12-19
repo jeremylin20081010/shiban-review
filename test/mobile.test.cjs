@@ -67,6 +67,36 @@ async function fixture(){
     check(!renderArticle(doc,theme).includes("data-index"),"export");
     $("wide").click();
     check($("phoneWidth").hidden&&article.clientWidth>430,"wide");
+    // Exercise the actual reference dialog with a synthetic public post.
+    // This runner never logs in, contacts the search provider or buys data.
+    const before=doc;
+    const url="https://mp.weixin.qq.com/s/fixture123";
+    const account="校园示例";
+    const records=[{url,account,title:"活动纪实",date:"2026-01-10"}];
+    WxBrowser.grant=async paid=>{check(!paid,"unexpected paid mode");return true};
+    WxBrowser.query=async()=>({rows:records,more:false});
+    WxBrowser.collect=async(row,queue)=>{
+      const source=queue.inspect(row,records[0]);
+      if(source){
+        const data={rows:[{text:"活动纪实",role:"title",runs:[]},{text:"一段需要保留的文字。",role:"body",runs:[]}],assets:[]};
+        const article=WxBrowser.prepare(data,records[0],{color:"#123456",styles:{body:"font-size:16px;"}}).article;
+        queue.save(article,{...source,style:"段落样式"});
+      }
+    };
+    $("wxOpen").click();$("wxKeyword").value="校园";$("wxSearch").click();
+    await new Promise(resolve=>setTimeout(resolve,20));
+    const checkbox=$("wxAccounts").querySelector("input");
+    check(checkbox,"account selection");checkbox.click();
+    $("wxStart").value="2026-01-01";$("wxEnd").value="2026-01-31";
+    $("wxStartJob").click();
+    await new Promise(resolve=>setTimeout(resolve,3700));
+    check($("wxArticles").options.length===1,"collection "+$("wxStatus").textContent);
+    check(!$("wxJson").disabled&&!$("wxStyle").disabled,"reference actions");
+    check($("wxPreview").textContent.includes("需要保留"),"reference preview");
+    check($("wxSummary").textContent.includes("16 px"),"reference stats");
+    $("wxImport").click();
+    check($("articleDialog").open&&$("articleExcerpt").textContent.includes("需要保留"),"import staging");
+    check(doc===before,"reference overwrote draft");
     document.body.dataset.fixture="passed";
   }catch(e){document.body.dataset.fixture=e.message}
 }

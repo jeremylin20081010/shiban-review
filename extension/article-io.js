@@ -121,6 +121,10 @@ const ArticleIO=(()=>{
     const value=mode==="json"||mode==="auto"&&/^[\s\uFEFF]*[{\[]/.test(raw)?A.parseJSON(raw):A.ingest(raw,mode);
     if(value?.schema==="shiban.template")return {template:A.validateTheme(value)};
     const list=value?.news_item??value?.content?.news_item??value?.articles;
+    if(value?.schema==="shiban.collection"){
+      if(value.version!==1||!Array.isArray(value.articles)||!value.articles.length)throw Error("该合集没有可导入的文章或版本不受支持。");
+      return value.articles.length===1?{value:value.articles[0]}:{list:value.articles};
+    }
     if(Array.isArray(list)&&list.length>1)return {list};
     return {value};
   }

@@ -210,5 +210,5 @@ const ArticlePanel=(()=>{
     importProject(p);
     dlg.close();message("已作为新稿导入，可撤销。原稿的送审链接未变。");
   }));
-  return {openFile};
+  return {openFile,preview(value){start();stage(value)}};
 })();

@@ -33,6 +33,7 @@
     <h2>导入文稿<button class="text openFile" id="openProject" title="打开 .shiban 工程">打开工程</button></h2>
     <button class="drop" id="importBtn"><i data-icon="FileUp"></i><b>选择或拖入文稿</b><small>Word / TXT / Markdown / JSON</small></button>
     <button class="paster outline" id="articleBtn"><i data-icon="FileText"></i>读取推文与 JSON</button>
+    <button class="paster outline extOnly" id="wxOpen"><i data-icon="FileText"></i>公众号参考库</button>
     <button class="paster outline" id="pasteBtn"><i data-icon="ClipboardPaste"></i>粘贴文案与配图</button>
     <hr>
     <h2>排版模板<button id="captureBtn" class="text"><i data-icon="ScanLine"></i>抓取模板</button></h2>
@@ -86,6 +87,49 @@
 <input id="uploads" hidden multiple type="file" accept=".docx,.txt,.md,.json,.html,.htm,.shiban,.png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
 <input id="photos" hidden multiple type="file" accept=".png,.jpeg,.jpg,.webp,.gif,.bmp,.avif">
 <input id="project" hidden type="file" accept=".shiban">
+<dialog id="wxLibrary" aria-labelledby="wxHeading">
+  <h3 id="wxHeading">公众号参考库<button class="icon close" aria-label="关闭参考库">✕</button></h3>
+  <div class="wxColumns">
+    <div class="wxStack">
+      <div class="wxRow"><b>1　找公众号</b><span class="fill"></span><button class="text" id="wxReopen">打开已有合集</button></div>
+      <input hidden type="file" id="wxFile" accept=".json">
+      <div class="wxRow"><input id="wxKeyword" placeholder="输入账号名或主题，例如高校团委" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜索</button></div>
+      <p id="wxHint">免费搜索会在 Chrome 临时标签页打开搜狗微信，按公开文章的署名找号。只覆盖搜到的文章，可能漏收。</p>
+      <details id="wxConfig"><summary>可选 · 从历史发文列表查找</summary>
+        <label><input type="checkbox" id="wxPaid">使用极媒数据（第三方，按次收费）</label>
+        <div id="wxBilling" hidden>
+          <input id="wxKey" type="password" autocomplete="off" aria-label="极媒数据密钥" placeholder="填写极媒密钥，非模型密钥">
+          <label>每批最多查询列表页数（所有选中账号合计）<input type="number" id="wxCap" min="1" max="100" value="5"></label>
+          <p>只向极媒查询关键词和账号历史列表。每次搜索、翻页均可能计费，密钥验证成功后在本机加密保存。<a href="https://www.xmedi.cn/catalog/wechat" target="_blank" rel="noreferrer">查看定价</a></p>
+        </div>
+      </details>
+      <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
+      <button class="text" id="wxMore" hidden>更多公众号</button>
+      <details><summary>找不到公众号？直接贴文章链接</summary>
+        <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可和选中账号一起读取"></textarea>
+      </details>
+      <b>2　选择发布日期</b>
+      <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
+      <small>北京时间，包含起止两天。仅采集有权使用的公开图文。</small>
+      <div class="wxRow"><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
+      <p id="wxStatus" role="status"></p>
+      <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
+    </div>
+    <div class="wxStack">
+      <div class="wxRow"><b>3　预览与参考</b><span class="fill"></span><button class="text" id="wxJson" disabled>合集 JSON</button><button class="text" id="wxZip" disabled>分篇 ZIP</button></div>
+      <select id="wxArticles" hidden aria-label="选择已采集文章"></select>
+      <details id="wxOverview" hidden><summary>本批文章的排版规律</summary><p id="wxSummary"></p></details>
+      <div id="wxStats"></div>
+      <div class="wxPaper"><article id="wxPreview"><p>采集后在这里预览。可以导入整篇，也可以只取样式，保留自己的文案和配图。</p></article></div>
+      <div class="wxRow" id="wxTools" hidden>
+        <a id="wxOrigin" target="_blank" rel="noreferrer">原文</a>
+        <button class="text" id="wxSingle">单篇 JSON</button><span class="fill"></span>
+        <button class="outline" id="wxStyle">只用模板</button><button class="primary" id="wxImport">导入全文</button>
+      </div>
+      <small>关闭参考库会暂停任务。关闭整个工作台前请下载，外链图片可能失效。<a href="manual.html#wx" target="_blank" rel="noopener">使用说明</a></small>
+    </div>
+  </div>
+</dialog>
 <dialog id="articleDialog" class="feature">
   <h3>读取推文与 JSON<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
   <div class="extOnly">
@@ -266,5 +310,6 @@
 <script src="article.js"></script><script src="design.js"></script><script src="article-io.js"></script>
 <script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="preflight.js"></script><script src="proof-ui.js"></script>
+<script src="wechat-library.js"></script><script src="wechat-browser.js"></script><script src="wechat-panel.js"></script>
 <script src="reader.js"></script><script src="versions.js"></script><script src="review.js"></script>
 </body></html>
