@@ -53,6 +53,27 @@ function readWxSearch(root=document,href=location.href){
     /(?:没有找到|未找到|找不到与|没有检索到).{0,100}(?:相关|结果|文章)|暂无相关(?:内容|文章|结果)/.test(message));
   return {rows,more,empty,limited,cards:cards.size};
 }
+// Submit the article search on the site's own homepage, in a newly-created
+// background tab. Never act on a verification page or a user-owned tab.
+function submitWxKeyword(word,root=document,href=location.href){
+  const here=new URL(href);
+  if(here.origin!=="https://weixin.sogou.com"||here.pathname!=="/")return "moved";
+  if(root.querySelector('form[action*="antispider"],input[name="seccode"],#seccodeImage')||
+    /验证码|访问过于频繁|异常访问|安全验证/.test(root.body?.innerText?.slice(0,400)||""))return "limited";
+  const input=root.querySelector('form input[name="query"]');
+  const form=input?.form;
+  if(!form||root.readyState==="loading")return "waiting";
+  const target=new URL(form.getAttribute("action")||"/weixin",here);
+  if(target.origin!==here.origin||target.pathname!=="/weixin")return "missing";
+  const button=form.querySelector('[uigs="search_article"],input.swz,button.swz,input[value="搜文章"]');
+  if(!button&&form.querySelector('input[name="type"]')?.value!=="2")return "missing";
+  form.target="_self";
+  input.value=word;
+  input.dispatchEvent(new Event("input",{bubbles:true}));
+  if(button){button.removeAttribute("formtarget");button.click()}
+  else form.requestSubmit();
+  return "sent";
+}
 function readWxHeader(){
   const read=selector=>document.querySelector(selector)?.textContent.trim()||"";
   const account=read("#js_name")||read(".rich_media_meta_nickname");
@@ -90,6 +111,7 @@ const WxBrowser=(()=>{
     return u.origin==="https://mp.weixin.qq.com"&&!u.username&&!u.password&&
       (u.pathname==="/s"||!!W.link(u.href));
   }
+  const home="https://weixin.sogou.com/";
   function searchPage(u){
     return u.origin==="https://weixin.sogou.com"&&/^\/weixin\/?$/.test(u.pathname);
   }
@@ -105,7 +127,7 @@ const WxBrowser=(()=>{
   }
   async function readList(tabId,url,signal,manual=false){
     const expected=new URL(url).searchParams;
-    let last,stable=0,observed=false;
+    let last,stable=0,observed=false,submitted=false;
     for(let i=0;i<(manual?6:32);i++){
       signal.throwIfAborted();
       if(i||!manual)await sleep(400);
@@ -115,6 +137,19 @@ const WxBrowser=(()=>{
       if(!manual&&tab.active)throw Object.assign(Error("搜索页已切到前台，已保留。请在结果显示后点「读取此页」。"),{pause:true,keep:true});
       if(!tab.url||tab.url==="about:blank")continue;
       const u=new URL(tab.url);
+      if(u.origin+"/"===home&&u.pathname==="/"){
+        if(manual)throw Error("请先在搜狗微信输入相同关键词，点击「搜文章」，看到结果后再读取。");
+        if(submitted)continue;
+        let state;
+        try{
+          const [frame]=await runOn(tab.id,submitWxKeyword,[expected.get("query")]);
+          state=frame?.result;
+        }catch{if(tab.status==="loading")continue;throw Error("无法使用搜狗微信搜索框，请打开搜索页手动搜索。")}
+        if(state==="limited")throw limited();
+        if(state==="sent"||state==="moved"){submitted=true;continue}
+        if(state==="waiting"&&i<8)continue;
+        throw Error("未加载搜狗微信搜索框，请打开搜索页手动搜索。");
+      }
       if(!searchPage(u)){
         if(u.origin==="https://weixin.sogou.com"&&/captcha|antispider|verify/.test(u.pathname))throw limited();
         if(tab.status==="loading")continue;
@@ -153,13 +188,14 @@ const WxBrowser=(()=>{
   let opened;
   async function openSearch(word,page){
     const url=W.searchUrl(word,page);
+    const start=Number(page)===1?home:url;
     const [win]=await chrome.windows.getAll({windowTypes:["normal"]});
     let tab;
     if(win){
-      tab=await chrome.tabs.create({windowId:win.id,url,active:true});
+      tab=await chrome.tabs.create({windowId:win.id,url:start,active:true});
       await chrome.windows.update(win.id,{focused:true});
     }else{
-      const window=await chrome.windows.create({url,type:"normal",focused:true});
+      const window=await chrome.windows.create({url:start,type:"normal",focused:true});
       tab=window.tabs?.[0];
     }
     if(!tab?.id)throw Error("无法打开搜索页，请先打开普通 Chrome 窗口。");
@@ -174,7 +210,8 @@ const WxBrowser=(()=>{
     const windows=await chrome.windows.getAll({windowTypes:["normal"]});
     if(!windows.length)throw Error("请先打开一个普通 Chrome 窗口。");
     signal.throwIfAborted();
-    const tab=await chrome.tabs.create({windowId:windows[0].id,url,active:false});
+    const start=search&&!new URL(url).searchParams.has("page")?home:url;
+    const tab=await chrome.tabs.create({windowId:windows[0].id,url:start,active:false});
     let foreground=false;
     try{
       if(search){
@@ -204,7 +241,12 @@ const WxBrowser=(()=>{
     }finally{
       if(!foreground)try{
         const t=await chrome.tabs.get(tab.id);
-        if(!t.active&&t.url&&(W.resultLink(t.url)||t.url===url||articlePage(new URL(t.url))||t.url==="about:blank"))await chrome.tabs.remove(t.id);
+        if(!t.active&&t.url){
+          const u=new URL(t.url);
+          const ourPage=search?(t.url===start||searchPage(u)&&u.searchParams.get("query")===new URL(url).searchParams.get("query")):
+            W.resultLink(t.url)||articlePage(u);
+          if(ourPage||t.url==="about:blank")await chrome.tabs.remove(t.id);
+        }
       }catch{}
     }
   }

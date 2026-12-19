@@ -75,6 +75,16 @@ async function fixture(){
     const records=[{url,account,title:"活动纪实",date:"2026-01-10"}];
     WxBrowser.grant=async paid=>{check(!paid,"unexpected paid mode");return true};
     // Run the actual isolated parser against inert DOM with real selector shapes.
+    const form=document.createElement("form");form.action="https://weixin.sogou.com/weixin";
+    form.innerHTML='<input name="query"><input type="button" class="swz" value="搜文章">';
+    const host=document.createElement("div");host.append(form);
+    let submitted="";
+    form.querySelector(".swz").onclick=()=>{submitted=form.elements.query.value};
+    const home="https://weixin.sogou.com/";
+    check(submitWxKeyword("北京大学",host,home)==="sent"&&submitted==="北京大学","native search form");
+    form.action="https://example.org/weixin";
+    check(submitWxKeyword("别的词",host,home)==="missing"&&submitted==="北京大学","ignore external form");
+    check(submitWxKeyword("别的词",host,home+"antispider/")==="moved","ignore verification");
     const page=document.createElement("template");
     page.innerHTML=`<div class="all-time-y2">以下内容来自微信公众平台</div>
       <aside><ul class="news-list"><li><h3><a href="/link?url=side">侧栏</a></h3>
@@ -135,37 +145,74 @@ async function fixture(){
   }catch(e){document.body.dataset.fixture=e.message}
 }
 
-// Optional, public-only smoke test for search regressions. Normal pushes, pull
-// requests and local test runs never access a live provider. The fixed query
-// and anonymous request do not carry browser state or use a paid data service.
-if(process.env.GITHUB_ACTIONS==="true"&&process.platform==="win32"&&process.env.GITHUB_EVENT_NAME==="push"&&
-   JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")).head_commit?.message?.includes("[check-wx-search]")){
-  test("public WeChat search smoke test on the hosted runner",async t=>{
-    const W=require("../extension/wechat-library.js"),url=W.searchUrl("北京大学",1);
-    let html;
+// Hosted opt-in only. One fixed public query in a disposable Chrome profile.
+// Never access a desktop browser, use saved credentials or log page contents.
+if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github-hosted"&&
+  process.platform==="win32"&&process.env.GITHUB_EVENT_NAME==="push"&&
+  JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")).head_commit?.message?.includes("[check-wx-search]")){
+  test("public WeChat search smoke test on the hosted runner",{timeout:65000},async t=>{
+    const W=require("../extension/wechat-library.js");
+    const browser=fs.readFileSync(path.join(__dirname,"../extension/wechat-browser.js"),"utf8");
+    const exe=path.join(process.env.CHROMEWEBDRIVER||"","chromedriver.exe");
+    if(!fs.existsSync(exe))return t.skip("Hosted ChromeDriver unavailable");
+    const driver=require("node:child_process").spawn(exe,["--port=0"],{windowsHide:true,stdio:["ignore","pipe","pipe"]});
+    let session,request;
     try{
-      const response=await fetch(url,{credentials:"omit",redirect:"manual",signal:AbortSignal.timeout(12000)});
-      if(!response.ok)return t.skip("Provider HTTP "+response.status+"; redirects are not followed");
-      html=await response.text();
-    }catch(e){return t.skip("Public search unavailable on this runner: "+e.name)}
-    if(!html||html.length>2000000)return t.skip("Missing or oversized result page");
-    const dir=fs.mkdtempSync(path.join(os.tmpdir(),"shiban-search-"));
-    try{
-      // Do not navigate to the external page, insert into the live DOM, load
-      // its resources or execute scripts. Only print aggregate diagnostics.
-      const root=path.resolve(__dirname,"../extension"),file=path.join(dir,"check.html");
-      for(const n of ["wechat-library.js","wechat-browser.js"])fs.copyFileSync(path.join(root,n),path.join(dir,n));
-      fs.writeFileSync(file,'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';script-src \'self\'"><body><script src="wechat-library.js"></script><script src="wechat-browser.js"></script><script src="check.js"></script>');
-      fs.writeFileSync(path.join(dir,"check.js"),'const el=document.createElement("template");el.innerHTML='+JSON.stringify(html)+';\n'+
-        'const res=readWxSearch(el.content,'+JSON.stringify(url)+');const accounts=WxLibrary.publicAccounts(res.rows||[],"北京大学");'+
-        'document.body.textContent=JSON.stringify({limited:!!res.limited,empty:!!res.empty,cards:res.cards||0,accounts:accounts.length,usable:accounts.filter(a=>a.seeds.length).length,exact:accounts.some(a=>a.name==="北京大学")})');
-      const exe=path.join(process.env.ProgramFiles,"Google","Chrome","Application","chrome.exe");
-      const body=execFileSync(exe,["--headless=new","--no-first-run","--disable-background-networking",
-        "--user-data-dir="+path.join(dir,"profile"),"--dump-dom",pathToFileURL(file).href],{encoding:"utf8",windowsHide:true,timeout:30000});
-      const stats=JSON.parse(body.match(/<body>(\{[^<]+\})<\/body>/)?.[1]||"null");
-      assert.ok(stats);t.diagnostic("Public search "+JSON.stringify(stats));
-      if(stats.limited||!stats.cards)return t.skip("Runner did not receive an article list");
-      assert.ok(stats.accounts>0&&stats.usable>0);
-    }finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:300})}
+      const port=await new Promise((resolve,reject)=>{
+        let output="";
+        const timer=setTimeout(()=>reject(Error("ChromeDriver startup timeout")),12000);
+        const read=bytes=>{
+          output+=bytes;
+          const match=output.match(/successfully on port (\d+)/i);
+          if(match){clearTimeout(timer);resolve(Number(match[1]))}
+        };
+        driver.stdout.on("data",read);driver.stderr.on("data",read);
+        driver.once("error",reject);
+      });
+      request=async(method,route,payload)=>{
+        const rs=await fetch("http://127.0.0.1:"+port+route,{method,redirect:"error",
+          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(15000),
+          body:payload===undefined?undefined:JSON.stringify(payload)});
+        const result=await rs.json();
+        if(!rs.ok)throw Error("WebDriver: "+rs.status);
+        return result.value;
+      };
+      const created=await request("POST","/session",{capabilities:{alwaysMatch:{
+        browserName:"chrome",pageLoadStrategy:"eager",timeouts:{pageLoad:12000},
+        "goog:chromeOptions":{args:["--headless=new","--disable-background-networking","--no-first-run"]}
+      }}});
+      session="/session/"+created.sessionId;
+      const execute=(script,args=[])=>request("POST",session+"/execute/sync",{script,args});
+      const chrome={windows:{getAll:async()=>[{id:1}]},tabs:{
+        create:async({url})=>{
+          assert.equal(url,"https://weixin.sogou.com/");
+          await request("POST",session+"/url",{url});return {id:1};
+        },
+        get:async()=>({id:1,url:await request("GET",session+"/url"),active:false,
+          status:await execute("return document.readyState")==="complete"?"complete":"loading"}),
+        remove:async()=>{} // The entire session is closed in finally.
+      }};
+      const runOn=async(id,fn,args=[])=>{
+        const result=await execute("return ("+fn.toString()+").apply(null,arguments)",args);
+        return [{result}];
+      };
+      const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,sleep,runOn);
+      let result;
+      try{result=await B.query("北京大学",1,AbortSignal.timeout(30000))}
+      catch(e){
+        if(e.pause)return t.skip("Search provider requested verification");
+        if(/未能识别公众号署名/.test(e.message))throw e;
+        const info=await execute("return [document.body?.innerText.length,document.forms.length,document.querySelectorAll('li').length]");
+        return t.skip("No readable results: "+(e.message.startsWith("搜")||e.message.startsWith("未")?e.message:e.name)+" text/forms/li="+info);
+      }
+      const accounts=W.publicAccounts([...result.rows,...result.unlinked],"北京大学");
+      t.diagnostic("Public search "+JSON.stringify({cards:result.cards,accounts:accounts.length,links:result.rows.length,exact:accounts.some(a=>a.name==="北京大学")}));
+      if(!result.cards)return t.skip("Provider returned no cards");
+      assert.ok(accounts.length>0&&result.rows.length>0);
+    }finally{
+      if(session)await request("DELETE",session).catch(()=>{});
+      driver.kill();
+    }
   });
 }

@@ -144,14 +144,19 @@ test("a manual link without a readable date stays in the failure report",async()
 
 test("background search closes only its own tab and preserves a foregrounded tab",async()=>{
   const closed=[],opened=[];
-  let active=false;
+  let active=false,currentUrl="";
   const chrome={windows:{getAll:async()=>[{id:345}]},tabs:{
-    create:async opts=>{opened.push(opts);return {id:456}},
-    get:async id=>({id,active,url:opened.at(-1).url,status:"complete"}),
+    create:async opts=>{opened.push(opts);currentUrl=opts.url;return {id:456}},
+    get:async id=>({id,active,url:currentUrl,status:"complete"}),
     remove:async id=>{closed.push(id)}
   }};
-  const runOn=async(id,reader)=>{
-    assert.equal(id,456);assert.equal(reader.name,"readWxSearch");
+  const runOn=async(id,reader,args)=>{
+    assert.equal(id,456);
+    if(reader.name==="submitWxKeyword"){
+      assert.equal(args[0],"校园");currentUrl=W.searchUrl(args[0],1);
+      return [{result:"sent"}];
+    }
+    assert.equal(reader.name,"readWxSearch");
     return [{documentId:"one",result:{rows:[post(a),post("https://example.org/s/articleA")],more:false}}];
   };
   const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
@@ -159,7 +164,8 @@ test("background search closes only its own tab and preserves a foregrounded tab
   const res=await B.query("校园",1,signal);
   assert.equal(res.rows.length,1);
   assert.equal(opened[0].active,false);
-  assert.equal(new URL(opened[0].url).searchParams.get("query"),"校园");
+  assert.equal(opened[0].url,"https://weixin.sogou.com/");
+  assert.equal(new URL(currentUrl).searchParams.get("query"),"校园");
   active=true;
   await assert.rejects(()=>B.query("校园",2,signal),e=>e.pause===true);
   assert.deepEqual(closed,[456]);
@@ -172,13 +178,18 @@ test("recover a slow search on the tab opened for this exact keyword without clo
     create:async({url,active})=>current={id:active?34:35,url,active,status:"loading"},
     get:async()=>current,remove:async id=>{removed.push(id)}
   }};
-  const runOn=async()=>[{result:++reads===1?{rows:[],empty:false}:{rows:[post(a),{...post(b),url:"",account:"仅有署名"}]}}];
+  const runOn=async(id,reader,args)=>{
+    if(reader.name==="submitWxKeyword"){current.url=W.searchUrl(args[0],1);return [{result:"sent"}]}
+    return [{result:++reads===1?{rows:[],empty:false}:{rows:[post(a),{...post(b),url:"",account:"仅有署名"}]}}];
+  };
   const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
   const signal=new AbortController().signal;
   const found=await B.query("北京大学",1,signal);
   assert.equal(found.rows.length,1);assert.equal(found.unlinked[0].account,"仅有署名");
   assert.equal(reads,3);
   await B.openSearch("北京大学",1);
+  await assert.rejects(()=>B.readOpened("北京大学",1,signal),/搜文章/);
+  current.url=W.searchUrl("北京大学",1);
   assert.equal((await B.readOpened("北京大学",1,signal)).rows.length,1);
   current.url=W.searchUrl("其他词",1);current.status="complete";
   await assert.rejects(()=>B.readOpened("北京大学",1,signal),/关键词/);

@@ -136,7 +136,7 @@
       }else{
         if(mode==="open"){
           await B.openSearch(word,cursor);
-          feedback("已打开「"+word+"」的搜索页。请在看到结果后点「读取此页」。",true);return;
+          feedback(cursor===1?"请在搜狗微信输入「"+word+"」，点「搜文章」。看到结果后回到这里点「读取此页」。":"已打开第 "+cursor+" 页。请在看到结果后点「读取此页」。",true);return;
         }
         const res=await (mode==="read"?B.readOpened:B.query)(word,cursor,signal);
         signal.throwIfAborted();
