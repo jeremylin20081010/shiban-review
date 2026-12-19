@@ -53,13 +53,13 @@ test("search reader uses the public byline, ignores sidebar and reports challeng
   // Chrome serializes the isolated reader without the surrounding extension scripts.
   const read=new Function("return ("+reader.toString()+");")();
   const url=W.searchUrl("北京大学",1);
-  const anchor={textContent:"图文",getAttribute:k=>k==="href"?"/link?url=sample":null};
+  const anchor={textContent:"图文",getAttribute:k=>k==="href"?a:null};
   const publisher={textContent:account,getAttribute:()=>null};
   const card={closest:s=>s.startsWith("li")?card:null,querySelector:s=>s.startsWith("h3")?anchor:s.includes("all-time-y2")?publisher:null};
   const doc={body:{innerText:"图文摘要中未找到相关结果"},querySelector:()=>null,querySelectorAll:s=>s.includes(".news-list")?[card]:[]};
   const result=read(doc,url);
   assert.equal(result.rows[0].account,account);
-  assert.equal(result.rows[0].url,"https://weixin.sogou.com/link?url=sample");
+  assert.equal(result.rows[0].url,a);
   assert.equal(result.empty,false);
   const blank=innerText=>read({...doc,body:{innerText},querySelectorAll:()=>[]},url);
   assert.equal(blank("请输入验证码").limited,true);
@@ -152,10 +152,6 @@ test("background search closes only its own tab and preserves a foregrounded tab
   }};
   const runOn=async(id,reader,args)=>{
     assert.equal(id,456);
-    if(reader.name==="submitWxKeyword"){
-      assert.equal(args[0],"校园");currentUrl=W.searchUrl(args[0],1);
-      return [{result:"sent"}];
-    }
     assert.equal(reader.name,"readWxSearch");
     return [{documentId:"one",result:{rows:[post(a),post("https://example.org/s/articleA")],more:false}}];
   };
@@ -164,7 +160,7 @@ test("background search closes only its own tab and preserves a foregrounded tab
   const res=await B.query("校园",1,signal);
   assert.equal(res.rows.length,1);
   assert.equal(opened[0].active,false);
-  assert.equal(opened[0].url,"https://weixin.sogou.com/");
+  assert.equal(opened[0].url,W.searchUrl("校园",1));
   assert.equal(new URL(currentUrl).searchParams.get("query"),"校园");
   active=true;
   await assert.rejects(()=>B.query("校园",2,signal),e=>e.pause===true);
@@ -179,7 +175,6 @@ test("recover a slow search on the tab opened for this exact keyword without clo
     get:async()=>current,remove:async id=>{removed.push(id)}
   }};
   const runOn=async(id,reader,args)=>{
-    if(reader.name==="submitWxKeyword"){current.url=W.searchUrl(args[0],1);return [{result:"sent"}]}
     return [{result:++reads===1?{rows:[],empty:false}:{rows:[post(a),{...post(b),url:"",account:"仅有署名"}]}}];
   };
   const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
@@ -198,20 +193,16 @@ test("recover a slow search on the tab opened for this exact keyword without clo
   assert.deepEqual(removed,[35]);
 });
 
-test("unknown homepage markup uses the public search URL, verification blocks further navigation",async()=>{
-  let current,updates=0,state="missing";
-  const chrome={windows:{getAll:async()=>[{id:1}]},tabs:{
-    create:async({url})=>current={id:2,url,active:false,status:"complete"},
-    get:async()=>current,update:async(id,{url})=>{current.url=url;updates++},remove:async()=>{}
-  }};
-  const runOn=async(id,fn)=>[{result:fn.name==="submitWxKeyword"?state:{rows:[post(a)]}}];
-  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
-  const signal=new AbortController().signal;
-  assert.equal((await B.query("北京大学",1,signal)).rows.length,1);
-  assert.equal(current.url,W.searchUrl("北京大学",1));
-  state="limited";
-  await assert.rejects(()=>B.query("另一个词",1,signal),e=>e.pause===true);
-  assert.equal(updates,1);
+test("new search endpoint, page number and optional host permission agree",async()=>{
+  const u=new URL(W.searchUrl("北京大学 & 校园",2));
+  assert.equal(u.origin+u.pathname,"https://www.sogou.com/iweixin");
+  assert.equal(u.searchParams.get("query"),"北京大学 & 校园");
+  assert.equal(u.searchParams.get("tab"),"weixin_vertical");
+  assert.equal(u.searchParams.get("page"),"2");
+  const chrome={permissions:{request:async opt=>opt.origins}};
+  const B=new Function("WxLibrary","chrome",browser+"\nreturn WxBrowser;")(W,chrome);
+  assert.deepEqual(await B.grant(false),[u.origin+"/*"]);
+  assert.deepEqual(await B.grant(true),["https://api.xmedi.cn/*"]);
 });
 
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{

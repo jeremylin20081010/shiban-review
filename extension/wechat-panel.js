@@ -107,7 +107,7 @@
   }
   async function access(isPaid,requests){
     if(isPaid&&!confirm("将向极媒发送搜索词或所选公众号 ID，最多请求 "+requests+" 次。按服务商实际价格计费，空结果也可能计费。确认继续？"))throw Error("已取消，没有调用付费服务。");
-    if(!await B.grant(isPaid))throw Error("未授权该来源。可直接粘贴微信文章链接。");
+    if(!await B.grant(isPaid))throw Error(isPaid?"未授权极媒服务。":"搜索需要允许访问 www.sogou.com。也可以直接粘贴微信文章链接。");
     return isPaid?B.serviceKey($("wxKey").value):"";
   }
   async function remember(key){

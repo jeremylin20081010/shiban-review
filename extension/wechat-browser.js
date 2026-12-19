@@ -2,11 +2,41 @@
 // These two readers execute on the selected public sites in an isolated world.
 function readWxSearch(root=document,href=location.href){
   const url=new URL(href);
-  if(url.origin!=="https://weixin.sogou.com"||/antispider|captcha|verify/i.test(url.pathname)||
-    (!url.searchParams.has("query")&&!/^\/weixin\/?$/.test(url.pathname)))return {limited:true};
+  if(url.origin!=="https://www.sogou.com"||!/^\/iweixin\/?$/.test(url.pathname)||
+    !url.searchParams.has("query"))return {limited:true};
   const clean=s=>String(s||"").replace(/[\u200b\ufeff]/g,"").replace(/\s+/g," ").trim();
   const text=el=>clean(el?.textContent);
   const rows=[],cards=new Set();
+  // The current search page streams article cards. Identify each field
+  // inside its card, even when the page also contains sidebar recommendations.
+  const logged=(el,field)=>(el.getAttribute("data-log")||"").match(/"linkid"\s*:\s*"([^"]+)"/)?.[1]===field;
+  const looksLikeDate=s=>/^(?:\d{4}[-年./]\d{1,2}[-月./]\d{1,2}|今天|昨天|前天|刚刚|\d+\s*(?:天|小时|分钟|秒|个月|周)前)/.test(s);
+  for(const item of root.querySelectorAll("article.result-card,ol.results li.result-card-wrap,li.js-result-card-data.result-card-wrap,article:has(a[data-log])")){
+    if(item.closest("aside,nav,header,footer,[aria-hidden=true],.sidebar,.right-box"))continue;
+    const card=item.querySelector("article.result-card")||item;
+    const anchors=[...card.querySelectorAll("a[data-log]")];
+    const title=anchors.find(el=>logged(el,"title"))||
+      card.querySelector('h2 a,h3 a,a:has(h2),a:has(h3),a[href*="mp.weixin.qq.com/s"]');
+    if(!title||cards.has(title)||!text(title))continue;
+    cards.add(title);
+    const meta=anchors.find(el=>logged(el,"metainfo"))||card.querySelector('[class*="meta"]');
+    let parts=[...card.querySelectorAll("span.text-yb-caption")];
+    if(!parts.length&&meta)parts=[...meta.querySelectorAll("span")].filter(el=>!el.querySelector("span"));
+    const labels=parts.map(text).filter(Boolean);
+    const account=labels.find(v=>!looksLikeDate(v)&&v.length<=128&&!/^(?:微信公众平台|广告|·|来源[:：]?)$/.test(v))||
+      text(card.querySelector(".account-name,.source-name"));
+    if(!account||account.length>128)continue;
+    let url="";
+    try{
+      const raw=title.getAttribute("href")||title.getAttribute("data-url");
+      if(raw&&raw.length<6000){
+        const u=new URL(raw,href);
+        if(u.hostname==="mp.weixin.qq.com"&&/^https?:$/.test(u.protocol)&&!u.username&&!u.password)url=u.href;
+      }
+    }catch{}
+    rows.push({account,title:text(title).slice(0,512),url,date:labels.find(looksLikeDate)||text(card.querySelector("time"))});
+    if(rows.length>=100)break;
+  }
   // Each byline must belong to a result. The header has a misleading
   // .all-time-y2 element too. Never scan the whole page for account names.
   for(const item of root.querySelectorAll('.news-list li,.news-list2 li,[id^="sogou_vr_11002601_box_"],.news-box .txt-box,a[uigs^="article_title_"],a[id^="sogou_vr_11002601_title_"]')){
@@ -43,7 +73,9 @@ function readWxSearch(root=document,href=location.href){
     rows.push({account,title:text(a).slice(0,512),url:urls[0]||"",urls,date});
     if(rows.length>=100)break;
   }
-  const more=!!root.querySelector('a#sogou_next[href],a.np[href][id*="next"],a[rel="next"],a[uigs="page_next"]');
+  const more=!!root.querySelector('a#sogou_next[href],a.np[href][id*="next"],a[rel="next"],a[uigs="page_next"],a[aria-label="下一页"],button[aria-label="下一页"]:not([disabled])')||
+    [...root.querySelectorAll('a[href*="page="],button:not([disabled]),a[data-log]')].some(el=>
+      /^下一页/.test(text(el))||logged(el,"next")||logged(el,"nextpage"));
   const body=root.body||root;
   const message=clean(body.innerText||body.textContent).slice(0,1800);
   const limited=!rows.length&&(/验证码|访问过于频繁|异常访问|请输入验证|安全验证|访问受限|访问异常/.test(message)||
@@ -53,34 +85,6 @@ function readWxSearch(root=document,href=location.href){
     noResults.test(text(root.querySelector(".no-result,.no-results,.no-scope,.noresult,.results-null,.result-none")))||
     /(?:没有找到|未找到|找不到与|没有检索到).{0,100}(?:相关|结果|文章)|暂无相关(?:内容|文章|结果)/.test(message));
   return {rows,more,empty,limited,cards:cards.size};
-}
-// Submit the article search on the site's own homepage, in a newly-created
-// background tab. Never act on a verification page or a user-owned tab.
-function submitWxKeyword(word,root=document,href=location.href){
-  const here=new URL(href);
-  if(here.origin!=="https://weixin.sogou.com"||here.pathname!=="/")return "moved";
-  if(root.querySelector('form[action*="antispider"],input[name="seccode"],#seccodeImage')||
-    /验证码|访问过于频繁|异常访问|安全验证/.test(root.body?.innerText?.slice(0,400)||""))return "limited";
-  if(root.readyState==="loading")return "waiting";
-  const input=root.querySelector('form input[name="query"]:not([type="hidden"])')||
-    root.querySelector('form #query,form input[type="search"],form input[type="text"]');
-  const form=input?.form;
-  if(!form)return "missing";
-  const target=new URL(form.getAttribute("action")||"/",here);
-  if(target.protocol==="http:"&&target.hostname===here.hostname)target.protocol="https:";
-  if(target.origin!==here.origin||target.username||target.password||form.method!=="get"||
-    /antispider|captcha|verify|login/i.test(target.pathname)||form.querySelector('input[type="password"]'))return "missing";
-  const button=form.querySelector('[uigs="search_article"],input.swz,button.swz,input[value="搜文章"]')||
-    [...form.querySelectorAll('input[type="submit"],button')].find(el=>/^(搜文章|微信搜索|搜索)$/.test((el.value||el.textContent||"").trim()));
-  if(!button&&input.name!=="query"&&form.querySelector('input[name="type"]')?.value!=="2")return "missing";
-  if(button?.hasAttribute("formaction")||button?.hasAttribute("formmethod"))return "missing";
-  if(form.getAttribute("action")?.startsWith("http:"))form.action=target.href;
-  form.target="_self";
-  input.value=word;
-  input.dispatchEvent(new Event("input",{bubbles:true}));
-  if(button){button.removeAttribute("formtarget");button.click()}
-  else form.requestSubmit(form.querySelector('input[type=submit]:not([formaction]):not([formmethod]),button[type=submit]:not([formaction]):not([formmethod])')||undefined);
-  return "sent";
 }
 function readWxHeader(){
   const read=selector=>document.querySelector(selector)?.textContent.trim()||"";
@@ -97,7 +101,7 @@ const WxBrowser=(()=>{
   const W=WxLibrary,provider="https://api.xmedi.cn",vault="wx-history:"+provider;
   const limited=()=>Object.assign(Error("页面需要验证或访问受限，已暂停。请在浏览器正常打开来源页核对后再继续。"),{pause:true});
   function grant(paid){
-    return chrome.permissions.request({origins:[(paid?provider:"https://weixin.sogou.com")+"/*"]});
+    return chrome.permissions.request({origins:[(paid?provider:"https://www.sogou.com")+"/*"]});
   }
   async function serviceKey(input){
     const key=input.trim()||await KeyStore.read(vault);
@@ -119,9 +123,8 @@ const WxBrowser=(()=>{
     return u.origin==="https://mp.weixin.qq.com"&&!u.username&&!u.password&&
       (u.pathname==="/s"||!!W.link(u.href));
   }
-  const home="https://weixin.sogou.com/";
   function searchPage(u){
-    return u.origin==="https://weixin.sogou.com"&&u.searchParams.has("query")&&!/captcha|antispider|verify|login/i.test(u.pathname);
+    return u.origin==="https://www.sogou.com"&&/^\/iweixin\/?$/.test(u.pathname)&&u.searchParams.has("query");
   }
   function searchResults(data){
     const rows=[],unlinked=[];
@@ -135,7 +138,7 @@ const WxBrowser=(()=>{
   }
   async function readList(tabId,url,signal,manual=false){
     const expected=new URL(url).searchParams;
-    let last,stable=0,observed=false,submitted=false;
+    let last,stable=0,observed=false;
     for(let i=0;i<(manual?6:32);i++){
       signal.throwIfAborted();
       if(i||!manual)await sleep(400);
@@ -143,33 +146,14 @@ const WxBrowser=(()=>{
       let tab;
       try{tab=await chrome.tabs.get(tabId)}catch{throw Error("搜索页已关闭，请重新打开。")}
       if(!manual&&tab.active)throw Object.assign(Error("搜索页已切到前台，已保留。请在结果显示后点「读取此页」。"),{pause:true,keep:true});
-      if(!tab.url||tab.url==="about:blank")continue;
-      const u=new URL(tab.url);
-      if(u.origin+"/"===home&&u.pathname==="/"&&!u.searchParams.has("query")){
-        if(manual)throw Error("请先在搜狗微信输入相同关键词，点击「搜文章」，看到结果后再读取。");
-        if(submitted)continue;
-        let state;
-        try{
-          const [frame]=await runOn(tab.id,submitWxKeyword,[expected.get("query")]);
-          state=frame?.result;
-        }catch{if(tab.status==="loading")continue;throw Error("无法使用搜狗微信搜索框，请打开搜索页手动搜索。")}
-        if(state==="limited")throw limited();
-        if(state==="sent"||state==="moved"){submitted=true;continue}
-        if(state==="waiting"&&i<8)continue;
-        // A different homepage design may have no usable form. Preserve
-        // direct article search for that case, never on a verification page.
-        const current=await chrome.tabs.get(tabId);
-        signal.throwIfAborted();
-        if(current.active||current.url!==tab.url)continue;
-        if(state==="missing"||state==="waiting"){
-          submitted=true;
-          await chrome.tabs.update(tabId,{url});
-          continue;
-        }
-        throw Error("未加载搜狗微信搜索框，请打开搜索页手动搜索。");
+      if(!tab.url||tab.url==="about:blank"){
+        if(manual&&tab.status==="complete")throw Error("请在搜狗微信用相同关键词搜文章，等结果显示后再读取。");
+        continue;
       }
+      const u=new URL(tab.url);
+      if(manual&&u.href==="https://weixin.sogou.com/")throw Error("请在搜狗微信用相同关键词搜文章，等结果显示后再读取。");
       if(!searchPage(u)){
-        if(u.origin==="https://weixin.sogou.com"&&/captcha|antispider|verify/.test(u.pathname))throw limited();
+        if(/captcha|antispider|verify/i.test(u.pathname))throw limited();
         if(tab.status==="loading")continue;
         throw Error("当前页面不是搜狗微信的搜索结果，请重新打开搜索页。");
       }
@@ -206,7 +190,7 @@ const WxBrowser=(()=>{
   let opened;
   async function openSearch(word,page){
     const url=W.searchUrl(word,page);
-    const start=Number(page)===1?home:url;
+    const start=Number(page)===1?"https://weixin.sogou.com/":url;
     const [win]=await chrome.windows.getAll({windowTypes:["normal"]});
     let tab;
     if(win){
@@ -228,8 +212,7 @@ const WxBrowser=(()=>{
     const windows=await chrome.windows.getAll({windowTypes:["normal"]});
     if(!windows.length)throw Error("请先打开一个普通 Chrome 窗口。");
     signal.throwIfAborted();
-    const start=search&&!new URL(url).searchParams.has("page")?home:url;
-    const tab=await chrome.tabs.create({windowId:windows[0].id,url:start,active:false});
+    const tab=await chrome.tabs.create({windowId:windows[0].id,url,active:false});
     let foreground=false;
     try{
       if(search){
@@ -261,7 +244,7 @@ const WxBrowser=(()=>{
         const t=await chrome.tabs.get(tab.id);
         if(!t.active&&t.url){
           const u=new URL(t.url);
-          const ourPage=search?(t.url===start||searchPage(u)&&u.searchParams.get("query")===new URL(url).searchParams.get("query")):
+          const ourPage=search?(t.url===url||searchPage(u)&&u.searchParams.get("query")===new URL(url).searchParams.get("query")):
             W.resultLink(t.url)||articlePage(u);
           if(ourPage||t.url==="about:blank")await chrome.tabs.remove(t.id);
         }

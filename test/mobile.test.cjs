@@ -75,35 +75,26 @@ async function fixture(){
     const records=[{url,account,title:"活动纪实",date:"2026-01-10"}];
     WxBrowser.grant=async paid=>{check(!paid,"unexpected paid mode");return true};
     // Run the actual isolated parser against inert DOM with real selector shapes.
-    const form=document.createElement("form");form.action="https://weixin.sogou.com/weixin";
-    form.innerHTML='<input name="query"><input type="button" class="swz" value="搜文章">';
-    const host=document.createElement("div");host.append(form);
-    let submitted="";
-    form.querySelector(".swz").onclick=()=>{submitted=form.elements.query.value};
-    const home="https://weixin.sogou.com/";
-    check(submitWxKeyword("北京大学",host,home)==="sent"&&submitted==="北京大学","native search form");
-    form.action="https://weixin.sogou.com/search";
-    check(submitWxKeyword("校园",host,home)==="sent"&&submitted==="校园","form controls search path");
-    form.action="https://example.org/weixin";
-    check(submitWxKeyword("别的词",host,home)==="missing"&&submitted==="校园","ignore external form");
-    check(submitWxKeyword("别的词",host,home+"antispider/")==="moved","ignore verification");
     const page=document.createElement("template");
     page.innerHTML=`<div class="all-time-y2">以下内容来自微信公众平台</div>
       <aside><ul class="news-list"><li><h3><a href="/link?url=side">侧栏</a></h3>
         <span class="all-time-y2">侧栏署名</span></li></ul></aside>
+      <ol class="results"><li class="result-card-wrap"><article class="result-card">
+        <a data-log='{"linkid":"title"}' href="${url}">活动纪实</a>
+        <a data-log='{"linkid":"summary"}'>摘要中写着未找到相关内容</a>
+        <a data-log='{"linkid": "metainfo"}'><span class="text-yb-caption">北京<em>大学</em></span>
+        <span class="text-yb-caption">2026-01-10</span></a></article></li>
+        <li class="result-card-wrap"><article class="result-card">
+        <a data-log='{"linkid":"title"}' href="http://mp.weixin.qq.com/s?src=11&amp;timestamp=1700000000&amp;ver=1&amp;signature=sample">新闻</a>
+        <a data-log='{"linkid":"metainfo"}'><span>其他署名</span><span>昨天</span></a>
+        </article></li></ol>
       <div class="news-box"><ul class="news-list">
-        <li id="sogou_vr_11002601_box_0"><div class="txt-box">
-          <h3><a href="/link?url=example" uigs="article_title_0">另一条<em>新闻</em></a></h3>
-          <p>摘要中写着未找到相关内容</p><div class="s-p"><span class="all-time-y2">其他署名</span>
-          <span class="s2"><script>document.write(timeConvert('1779799010'))</script></span></div>
-        </div></li>
-        <li><div class="txt-box"><h3><a data-url="${url}">活动纪实</a></h3>
-          <span class="all-time-y2">北京<em>大学</em></span><div class="s-p"><time datetime="2026-01-10"></time></div></div></li>
         <li><h3><a href="javascript:void(0)">待查</a></h3><div class="s-p">公众号：北京大学图书馆<span class="s2">昨天</span></div></li>
-      </ul></div><a id="sogou_next" href="?page=2">下一页</a>`;
+      </ul></div><a href="?page=2">下一页</a>`;
     const parsed=readWxSearch(page.content,WxLibrary.searchUrl("北京大学",1));
     check(parsed.rows.length===3&&!parsed.empty&&parsed.more,"public search DOM");
-    check(parsed.rows[0].date==="1779799010"&&parsed.rows[0].url==="https://weixin.sogou.com/link?url=example","time and relative URL");
+    check(parsed.rows[0].date==="2026-01-10"&&parsed.rows[0].url===url,"current result card");
+    check(parsed.rows[1].account==="其他署名"&&WxLibrary.resultLink(parsed.rows[1].url).startsWith("https://mp.weixin.qq.com/s?"),"metadata byline");
     check(parsed.rows[2].account==="北京大学图书馆"&&!parsed.rows[2].url,"plain byline");
     WxBrowser.query=async word=>{
       check(word==="北京大学","wrong keyword");
@@ -187,32 +178,15 @@ if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github
       const execute=(script,args=[])=>request("POST",session+"/execute/sync",{script,args});
       const chrome={windows:{getAll:async()=>[{id:1}]},tabs:{
         create:async({url})=>{
-          assert.equal(url,"https://weixin.sogou.com/");
+          assert.equal(url,"https://www.sogou.com/iweixin?tab=weixin_vertical&query=%E5%8C%97%E4%BA%AC%E5%A4%A7%E5%AD%A6&s_from=input");
           await request("POST",session+"/url",{url});return {id:1};
         },
         get:async()=>({id:1,url:await request("GET",session+"/url"),active:false,
           status:await execute("return document.readyState")==="complete"?"complete":"loading"}),
-        update:async(id,{url})=>{
-          assert.equal(url,W.searchUrl("北京大学",1));
-          await request("POST",session+"/url",{url});
-        },
         remove:async()=>{} // The entire session is closed in finally.
       }};
       const runOn=async(id,fn,args=[])=>{
-        if(fn.name==="submitWxKeyword"){
-          const meta=await execute(`const f=document.forms[0];if(!f)return null;
-            const action=new URL(f.action);return [action.origin,action.pathname.slice(0,60),f.method,
-              Array.from(f.elements).slice(0,12).map(el=>[el.type,el.name,el.className].join("/")).join(" ")];`);
-          t.diagnostic("Search form structure: "+JSON.stringify(meta));
-        }
         const result=await execute("return ("+fn.toString()+").apply(null,arguments)",args);
-        if(fn.name==="submitWxKeyword"){
-          t.diagnostic("Search form state: "+result);
-          if(result==="missing"){
-            const sizes=await execute("return [document.forms.length,!!document.querySelector('form #query'),!!document.querySelector('form input[name=query]'),!!document.querySelector('form [uigs=search_article]'),new URL(document.forms[0]?.action||location.href).pathname==='/weixin']");
-            t.diagnostic("Form count/query-id/query-name/search-article/weixin: "+sizes);
-          }
-        }
         return [{result}];
       };
       const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -228,7 +202,7 @@ if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github
         return t.skip("No readable results: "+(e.message.startsWith("搜")||e.message.startsWith("未")?e.message:e.name)+" text/forms/li="+info);
       }
       const accounts=W.publicAccounts([...result.rows,...result.unlinked],"北京大学");
-      t.diagnostic("Public search "+JSON.stringify({cards:result.cards,accounts:accounts.length,links:result.rows.length,exact:accounts.some(a=>a.name==="北京大学")}));
+      t.diagnostic("Public search "+JSON.stringify({cards:result.cards,accounts:accounts.length,links:result.rows.length,more:result.more,exact:accounts.some(a=>a.name==="北京大学")}));
       if(!result.cards)return t.skip("Provider returned no cards");
       assert.ok(accounts.length>0&&result.rows.length>0);
     }finally{

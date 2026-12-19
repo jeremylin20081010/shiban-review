@@ -61,9 +61,9 @@ const WxLibrary=(()=>{
       .map(s=>link(s.replace(/[),.;]+$/,""))).filter(Boolean))];
   }
   function searchUrl(word,page){
-    const q=new URLSearchParams({type:"2",query:word,ie:"utf8"});
+    const q=new URLSearchParams({tab:"weixin_vertical",query:word,s_from:"input"});
     if(Number(page)>1)q.set("page",String(page));
-    return "https://weixin.sogou.com/weixin?"+q;
+    return "https://www.sogou.com/iweixin?"+q;
   }
   function publicAccounts(rows,word=""){
     const accounts=new Map();
