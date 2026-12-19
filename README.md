@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/jeremylin20081010/shiban-review/releases/latest"><strong>下载最新正式版</strong></a> ·
-  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.14.0.zip">直接下载 v1.14.0 ZIP</a> ·
+  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip">下载 v1.15.0 源码包（main）</a> ·
   <a href="https://shiban-review.onrender.com/studio/">网页版创作台</a> ·
   <a href="https://shiban-review.onrender.com/admin/">审稿管理台</a>
 </p>
@@ -26,16 +26,16 @@
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
-| 抓取秀米模板、导入 Word 和配图、校对、送审 | 安装完整 Chrome 插件，加载源码包中的 `extension/` |
+| 批量读取公众号文章、抓取秀米模板、导入 Word 和配图、校对、送审 | 安装完整 Chrome 插件，加载源码包中的 `extension/` |
 | 粘贴文章、导入导出 JSON、用自己的 API 设计模板 | 直接打开[网页版创作台](https://shiban-review.onrender.com/studio/) |
 | 给文章批注、改文或确认通过 | 在微信或浏览器打开作者发来的完整链接，无需安装插件或登录 |
 | 管理稿件、给同事授权、锁定定稿 | 用 GitHub 登录[审稿管理台](https://shiban-review.onrender.com/admin/)，需有相应权限 |
 
-**[v1.14.0 正式版](https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.14.0)**　改进多图共用图注和窄屏排版。完整插件新增自动复检，修改后可直接定位疑点。完整插件和网页版创作台都支持 320、360、390、430 px 四档手机预览。[查看更新日志](CHANGELOG.md)
+### v1.15.0 · 公众号参考库
 
-### 公众号参考库（main 体验功能）
+完整 Chrome 插件新增公众号参考库。按日期批量读取文章，比较文案与排版，再选择套用模板、导入全文或导出合集。[查看更新日志](CHANGELOG.md)
 
-[下载包含参考库的源码包](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)，完整解压并按下文加载 `extension/`。已发布的 v1.14.0 压缩包保持不变。
+[下载 v1.15.0 源码包（main）](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)，完整解压后加载 `extension/`。已发布的 [v1.14.0](https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.14.0) 包含自动复检和四档手机预览，尚无公众号参考库。
 
 1. 点「公众号参考库」输入主题或账号名。允许访问[搜狗微信](https://weixin.sogou.com/)后，勾选搜索结果中出现的公众号。也可以直接粘贴多条微信文章分享链接，无需公众号后台。
 2. 选起止日期，点「批量读取」。按北京时间筛选，逐篇读取微信原文。展开「覆盖范围与失败原因」核对漏项，任务暂停后可在同一工作台继续。
@@ -52,7 +52,7 @@
 
 ## 安装 Chrome 插件
 
-1. 使用 Chrome 120 或更高版本。在[最新正式版](https://github.com/jeremylin20081010/shiban-review/releases/latest)的 **Assets** 下下载 **Source code (zip)**，右键选择「全部解压缩」，把解压后的文件夹放在准备长期保留的位置。
+1. 使用 Chrome 120 或更高版本。可下载上方的 v1.15.0 源码包，或在[最新正式版](https://github.com/jeremylin20081010/shiban-review/releases/latest)的 **Assets** 下下载 **Source code (zip)**。右键选择「全部解压缩」，把解压后的文件夹放在准备长期保留的位置。
 2. 在地址栏打开 `chrome://extensions/`，开启「开发者模式」，点「加载已解压的扩展程序」。
 3. 选择 **`extension/`** 文件夹。这一层能同时看到 `manifest.json`、`index.html` 和 `manual.html`。
 4. 在 Chrome 工具栏点拾版图标。打开「校对文章」可查看版本号，点「使用帮助 → 打开完整使用手册」可按任务查阅。
@@ -139,7 +139,7 @@
 
 升级前先导出重要的 `.shiban` 工程，关闭工作台，沿用原插件目录和 Chrome 用户配置。卸载扩展或清除浏览器数据可能导致本机设置丢失。
 
-**手动升级正式版**　从[最新发布页](https://github.com/jeremylin20081010/shiban-review/releases/latest)下载 **Source code (zip)**，完整解压。用新版 `extension/` 里的文件和子目录覆盖原插件目录，确认包含 v1.14.0 新增的 `preflight.js`，再到 `chrome://extensions/` 点拾版的「重新加载」。
+**手动升级**　完整解压所选版本的 ZIP，用新版 `extension/` 里的文件和子目录覆盖原插件目录。升级到 v1.15.0 时，确认包含 `wechat-library.js`、`wechat-browser.js` 和 `wechat-panel.js`。到 `chrome://extensions/` 点拾版的「重新加载」，打开「校对文章」核对版本号。
 
 **Windows 自动同步（可选）**　启用后，当前用户的计划任务每 30 分钟检查一次 `main` 分支，可能早于正式版收到新代码。工具只同步完整插件代码，稿件和老师的意见仍由作者核对、采纳。
 
