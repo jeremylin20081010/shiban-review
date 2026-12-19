@@ -49,7 +49,9 @@ test("public keyword search groups accounts, reads exact matches across pages, a
   assert.equal(W.report(job).overview.medianBodyChars,2);
 });
 test("search reader uses the public byline, ignores sidebar and reports challenges",()=>{
-  const read=new Function("document","location",browser+"\nreturn readWxSearch();");
+  const reader=new Function("WxLibrary",browser+"\nreturn readWxSearch;")(W);
+  // Chrome serializes the isolated reader without the surrounding extension scripts.
+  const read=new Function("document","location","return ("+reader.toString()+")();");
   const page={hostname:"weixin.sogou.com",pathname:"/weixin"};
   const card={querySelector:s=>s.startsWith("h3")?{innerText:"图文",href:a}:s.includes("all-time-y2")?{textContent:account}:null};
   const doc={body:{innerText:"校园动态"},querySelector:()=>null,querySelectorAll:s=>s.includes(".news-list")?[card]:[]};
@@ -97,7 +99,8 @@ test("abort preserves the pending article and failures never silently become suc
   assert.equal(job.queue.todo.length,2);
   await W.run(job,task(null,{read:async(row,q)=>{
     if(row.url===b)throw Error("injected details ?token=private");
-    await collect(row,q);
+    assert.equal(row.date,""); // A shared link has no date until we open the page.
+    await collect({...row,date:"2026-01-30"},q);
   }}));
   assert.equal(job.queue.results.length,1);
   assert.equal(job.queue.errors.length,1);
@@ -105,6 +108,37 @@ test("abort preserves the pending article and failures never silently become suc
   assert.throws(()=>job.queue.inspect({account:"别的号"},post(a)));
   assert.throws(()=>job.queue.inspect({},post(a,"")));
 });
+test("a manual link without a readable date stays in the failure report",async()=>{
+  const job=W.batch(period,[],[a],false);
+  await W.run(job,task(null));
+  assert.equal(job.queue.results.length,0);
+  assert.match(W.report(job).errors[0].reason,/发布日期/);
+  assert.equal(W.report(job).errors[0].url,a);
+});
+
+test("background search closes only its own tab and preserves a foregrounded tab",async()=>{
+  const closed=[],opened=[];
+  let active=false;
+  const chrome={windows:{getAll:async()=>[{id:345}]},tabs:{
+    create:async opts=>{opened.push(opts);return {id:456}},
+    get:async id=>({id,active,url:opened.at(-1).url,status:"complete"}),
+    remove:async id=>{closed.push(id)}
+  }};
+  const runOn=async(id,reader)=>{
+    assert.equal(id,456);assert.equal(reader.name,"readWxSearch");
+    return [{documentId:"one",result:{rows:[post(a),post("https://example.org/s/articleA")],more:false}}];
+  };
+  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
+  const signal=new AbortController().signal;
+  const res=await B.query("校园",1,signal);
+  assert.equal(res.rows.length,1);
+  assert.equal(opened[0].active,false);
+  assert.equal(new URL(opened[0].url).searchParams.get("query"),"校园");
+  active=true;
+  await assert.rejects(()=>B.query("校园",2,signal),e=>e.pause===true);
+  assert.deepEqual(closed,[456]);
+});
+
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{
   const src=name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8");
   const scripts=["article","layout","components","reflow","bridge","article-io","wechat-library","wechat-browser"].map(src).join("\n");
