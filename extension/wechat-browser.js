@@ -60,13 +60,17 @@ function submitWxKeyword(word,root=document,href=location.href){
   if(here.origin!=="https://weixin.sogou.com"||here.pathname!=="/")return "moved";
   if(root.querySelector('form[action*="antispider"],input[name="seccode"],#seccodeImage')||
     /验证码|访问过于频繁|异常访问|安全验证/.test(root.body?.innerText?.slice(0,400)||""))return "limited";
-  const input=root.querySelector('form input[name="query"]');
+  if(root.readyState==="loading")return "waiting";
+  const input=root.querySelector('form input[name="query"],form #query,form input[type="search"],form input[type="text"]');
   const form=input?.form;
-  if(!form||root.readyState==="loading")return "waiting";
+  if(!form)return "missing";
   const target=new URL(form.getAttribute("action")||"/weixin",here);
-  if(target.origin!==here.origin||target.pathname!=="/weixin")return "missing";
-  const button=form.querySelector('[uigs="search_article"],input.swz,button.swz,input[value="搜文章"]');
+  if(target.protocol==="http:"&&target.hostname===here.hostname)target.protocol="https:";
+  if(target.origin!==here.origin||target.pathname!=="/weixin"||target.username||target.password)return "missing";
+  const button=form.querySelector('[uigs="search_article"],input.swz,button.swz,input[value="搜文章"]')||
+    [...form.querySelectorAll('input[type="submit"],button')].find(el=>/^(搜文章|微信搜索|搜索)$/.test((el.value||el.textContent||"").trim()));
   if(!button&&form.querySelector('input[name="type"]')?.value!=="2")return "missing";
+  form.action=target.href;
   form.target="_self";
   input.value=word;
   input.dispatchEvent(new Event("input",{bubbles:true}));
@@ -148,6 +152,16 @@ const WxBrowser=(()=>{
         if(state==="limited")throw limited();
         if(state==="sent"||state==="moved"){submitted=true;continue}
         if(state==="waiting"&&i<8)continue;
+        // A different homepage design may have no usable form. Preserve
+        // direct article search for that case, never on a verification page.
+        const current=await chrome.tabs.get(tabId);
+        signal.throwIfAborted();
+        if(current.active||current.url!==tab.url)continue;
+        if(state==="missing"||state==="waiting"){
+          submitted=true;
+          await chrome.tabs.update(tabId,{url});
+          continue;
+        }
         throw Error("未加载搜狗微信搜索框，请打开搜索页手动搜索。");
       }
       if(!searchPage(u)){

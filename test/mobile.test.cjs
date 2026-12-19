@@ -190,10 +190,21 @@ if(process.env.GITHUB_ACTIONS==="true"&&process.env.RUNNER_ENVIRONMENT==="github
         },
         get:async()=>({id:1,url:await request("GET",session+"/url"),active:false,
           status:await execute("return document.readyState")==="complete"?"complete":"loading"}),
+        update:async(id,{url})=>{
+          assert.equal(url,W.searchUrl("北京大学",1));
+          await request("POST",session+"/url",{url});
+        },
         remove:async()=>{} // The entire session is closed in finally.
       }};
       const runOn=async(id,fn,args=[])=>{
         const result=await execute("return ("+fn.toString()+").apply(null,arguments)",args);
+        if(fn.name==="submitWxKeyword"){
+          t.diagnostic("Search form state: "+result);
+          if(result==="missing"){
+            const sizes=await execute("return [document.forms.length,!!document.querySelector('form #query'),!!document.querySelector('form input[name=query]'),!!document.querySelector('form [uigs=search_article]'),new URL(document.forms[0]?.action||location.href).pathname==='/weixin']");
+            t.diagnostic("Form count/query-id/query-name/search-article/weixin: "+sizes);
+          }
+        }
         return [{result}];
       };
       const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));

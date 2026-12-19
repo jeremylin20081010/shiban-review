@@ -198,6 +198,22 @@ test("recover a slow search on the tab opened for this exact keyword without clo
   assert.deepEqual(removed,[35]);
 });
 
+test("unknown homepage markup uses the public search URL, verification blocks further navigation",async()=>{
+  let current,updates=0,state="missing";
+  const chrome={windows:{getAll:async()=>[{id:1}]},tabs:{
+    create:async({url})=>current={id:2,url,active:false,status:"complete"},
+    get:async()=>current,update:async(id,{url})=>{current.url=url;updates++},remove:async()=>{}
+  }};
+  const runOn=async(id,fn)=>[{result:fn.name==="submitWxKeyword"?state:{rows:[post(a)]}}];
+  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
+  const signal=new AbortController().signal;
+  assert.equal((await B.query("北京大学",1,signal)).rows.length,1);
+  assert.equal(current.url,W.searchUrl("北京大学",1));
+  state="limited";
+  await assert.rejects(()=>B.query("另一个词",1,signal),e=>e.pause===true);
+  assert.equal(updates,1);
+});
+
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{
   const src=name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8");
   const scripts=["article","layout","components","reflow","bridge","article-io","wechat-library","wechat-browser"].map(src).join("\n");
