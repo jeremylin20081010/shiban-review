@@ -69,6 +69,28 @@ async function fixture(){
     check($("phoneWidth").hidden&&article.clientWidth>430,"wide");
     // Exercise the actual reference dialog with a synthetic public post.
     // This runner never logs in, contacts the search provider or buys data.
+    // A decorated source must survive the actual DOM -> JSON -> template path.
+    const sample=document.createElement("div");
+    sample.style.cssText="position:absolute;left:-2000px;width:390px";
+    sample.innerHTML=`<section style="border:3px solid #ba3222;border-radius:10px;background-color:#fff4e5;padding:14px">
+      <h2 style="border-bottom:2px solid #ba3222;text-align:center;color:#ba3222">
+        <svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#cfaa47"></circle></svg>校园故事</h2>
+      <p style="font-size:16px;line-height:32px;text-indent:2em">这里是需要保留的正文，含有<strong>重点词</strong>和完整的原文版式。</p>
+      <p style="font-size:12px;color:#999;text-align:center">注：图片由活动方提供</p></section>`;
+    document.body.append(sample);
+    const reading=readProofPage("article",sample);
+    const layout=await measurePage(sample,templateRules,"auto");
+    const prepared=WxBrowser.prepare(reading,{account:"校园动态",title:"原稿标题"},layout);
+    const saved=JSON.parse(await ArticleIO.file(prepared.article).text());
+    const restored=ArticleIO.decode(saved);
+    const serializedTree=JSON.stringify(restored.theme?.tree||{});
+    check(serializedTree.includes("border-radius")&&serializedTree.includes("background-color"),"lost frame");
+    check(serializedTree.includes("circle")&&serializedTree.includes("border-bottom"),"lost heading art");
+    check(saved.layout.paragraphs.some(p=>p.runs.length>1&&p.text.includes("重点词")),"lost inline runs");
+    check(restored.doc.options.templateMode==="source","lost source layout");
+    const previewMarkup=renderArticle(restored.doc,restored.theme);
+    check(previewMarkup.includes("重点词")&&previewMarkup.includes("border-radius"),"lost rendered frame");
+    sample.remove();
     const before=doc;
     const url="https://mp.weixin.qq.com/s/fixture123";
     const account="北京大学";

@@ -136,17 +136,21 @@ const WxLibrary=(()=>{
     }
     function inspect(item,meta){
       const url=link(meta.url)||link(meta.canonical)||link(meta.shared),name=String(meta.account||"").trim().slice(0,128);
-      if(!url||!name)throw Error("未识别到公开原文或公众号名称");
+      // A signed search result may have readable content but no permanent URL.
+      // Never export the signed URL. Only accept a verified article page.
+      const temporary=meta.ready===true&&resultLink(meta.url).startsWith("https://mp.weixin.qq.com/s?");
+      if(!name||(!url&&!temporary))throw Error("未识别到公开原文或公众号名称");
       if(item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
       const date=day(meta.date)||item.date;
       if(!date)throw Error("缺少可靠的发布日期，未纳入日期范围");
       if(!within(date,period)){outside++;return null}
       if(accepted.has(url)){duplicates++;return null}
-      return {url,account:name,date};
+      return {url,account:name,date,...(!url?{temporary:true}:{})};
     }
     function save(value,source){
-      if(accepted.has(source.url)){duplicates++;return}
-      accepted.add(source.url);results.push({...value,source});
+      const key=source.url||JSON.stringify([source.account,source.date,value.title,value.blocks.map(b=>b.text||b.src)]);
+      if(accepted.has(key)){duplicates++;return}
+      accepted.add(key);results.push({...value,source});
     }
     function fail(item,reason){
       errors.push({account:item.account,title:item.title,date:item.date,url:link(item.url),reason});

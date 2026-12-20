@@ -22,6 +22,24 @@ const ArticleIO=(()=>{
     if(o?.roleStyles)result.roleStyles=Object.fromEntries(Object.keys(roles).filter(k=>o.roleStyles[k]).map(k=>[k,style(o.roleStyles[k])]));
     return result;
   }
+  // Keep measured runs as reference data. Never interpolate them into HTML.
+  function paragraphDetails(rows){
+    if(!Array.isArray(rows))return;
+    let chars=0,runs=0;
+    const number=n=>Number.isFinite(n)?n:0;
+    return rows.slice(0,2500).map(row=>{
+      const text=typeof row?.text==="string"?row.text:"";
+      const spans=Array.isArray(row?.runs)?row.runs:[];
+      chars+=text.length;runs+=spans.length;
+      if(chars>125000||runs>20000)throw Error("段落样式数据过大。");
+      return {text,role:String(row?.role||"body").slice(0,30),align:allowedAlign(row?.align),
+        indent:number(row?.indent),top:number(row?.top),bottom:number(row?.bottom),
+        runs:spans.map(span=>({from:number(span?.from),to:number(span?.to),
+          family:String(span?.family||"").slice(0,80),size:number(span?.size),
+          color:String(span?.color||"").slice(0,50),weight:number(span?.weight),
+          line:number(span?.line),tracking:number(span?.tracking)}))};
+    });
+  }
   function pack(d,t){
     const first=d.blocks[0]?.type==="title"?d.blocks[0]:null;
     const by=d.blocks[first?1:0]?.byline&&d.blocks[first?1:0].type==="credit"?d.blocks[first?1:0]:null;
@@ -44,6 +62,7 @@ const ArticleIO=(()=>{
       blocks.push(x);
     }
     const layout={theme:builtinId(d.theme),options:options(d.options)};
+    if(d.paragraphs)layout.paragraphs=paragraphDetails(d.paragraphs);
     if(first)layout.titleStyle=style(first);
     if(by)layout.authorStyle=style(by);
     if(t?.styles&&!t.design&&!builtin.includes(t)){
@@ -67,7 +86,7 @@ const ArticleIO=(()=>{
       }
       const r=reading.rows[i];if(!r)continue;
       const main=r.runs.reduce((v,n)=>!v||n.to-n.from>v.to-v.from?n:v,null);
-      const rgb=main?.color.match(/\d+/g);
+      const rgb=main?.color?.match(/\d+/g);
       const ink=rgb?.length===3?"#"+rgb.map(x=>Number(x).toString(16).padStart(2,"0")).join(""):undefined;
       rows.push({text:r.text,hint:r.role==="list"?"":r.role,list:r.role==="list",withImage:r.withImage,
         center:r.align==="center",bold:main?.weight>=600,size:main?.size,ink});
@@ -76,7 +95,7 @@ const ArticleIO=(()=>{
     if(reading.author && !blocks.some(b=>b.text===reading.author)){
       blocks.splice(blocks[0]?.type==="title"?1:0,0,{type:"credit",text:reading.author,byline:true});
     }
-    return pack({blocks,theme:"auto",options:{}},null);
+    return pack({blocks,paragraphs:reading.rows,theme:"auto",options:{}},null);
   }
   function decode(input){
     if(input?.format==="shiban-v1")throw Error("这是拾版工程，请用原来的 .shiban 文件和「打开工程」。");
@@ -113,7 +132,7 @@ const ArticleIO=(()=>{
       }
       blocks.push(item);
     }
-    return {format:"shiban-v1",doc:{name:article.title||"导入的图文",blocks,roleVersion:2,theme:builtinId(layout?.theme),options:options(layout?.options)},
+    return {format:"shiban-v1",doc:{name:article.title||"导入的图文",blocks,roleVersion:2,paragraphs:paragraphDetails(layout?.paragraphs),theme:builtinId(layout?.theme),options:options(layout?.options)},
       theme:article.template?{design:article.template}:layout?.capture};
   }
   function parse(raw,mode="auto"){

@@ -89,6 +89,13 @@ test("an article reached through a temporary search URL must expose a public per
   assert.equal(W.link(signed),"");
   const postMeta=post(temp);
   assert.throws(()=>q.inspect({},postMeta));
+  const recovered=q.inspect({account},{...post(signed),ready:true});
+  assert.equal(recovered.url,"");
+  const record={title:"活动",blocks:[{text:"原文"}]};
+  q.save(record,recovered);q.save(record,recovered);
+  q.save({...record,blocks:[{text:"另一篇"}]},recovered);
+  assert.equal(q.results.length,2);
+  assert.doesNotMatch(JSON.stringify(q.results),/signature|timestamp/);
   const source=q.inspect({account},{...postMeta,canonical:"https://example.org/s/entry",shared:a+"?scene=20"});
   assert.equal(source.url,a);
   assert.ok(!JSON.stringify(source).includes("temporary"));

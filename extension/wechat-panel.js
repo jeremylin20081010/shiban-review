@@ -28,14 +28,18 @@
     $("wxStyle").disabled=!!work||!selected()?.layout?.capture;
     const busy=!!work||!job;
     $("wxJson").disabled=busy||!job.queue.results.length;
-    $("wxZip").disabled=busy||(!job.queue.errors.length&&!job.queue.results.length);
+    $("wxZip").disabled=busy||!job.queue.results.length;
+    $("wxSingle").disabled=!!work||!selected();
+    $("wxJson").textContent=job?.queue.results.length?"合集 JSON（"+job.queue.results.length+" 篇）":"合集 JSON";
   }
   function detail(){
     if(!job)return "";
     const s=job.queue.summary(),pages=job.pages.length;
     const notes=s.notes.concat(s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
     $("wxReport").hidden=!notes.length;$("wxIssues").textContent=notes.join("\n");
-    return "成功 "+s.success+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查";
+    const templates=job.queue.results.filter(a=>a.layout?.capture?.tree).length;
+    const failure=s.errors.length?"\n最近失败 · "+s.errors.at(-1).reason:"";
+    return "成功 "+s.success+" 篇 · 含组件模板 "+templates+" 篇"+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查"+failure;
   }
   function refresh(msg="",bad=false){
     const items=job?.queue.results||[];
@@ -51,7 +55,9 @@
     const p=ArticleIO.decode(a),cap=a.layout.capture;
     const paper=$("wxPreview");
     const stats=[a.source.style,a.blocks.filter(b=>b.type==="image").length+" 张图",a.blocks.filter(b=>b.type==="heading").length+" 个小节"];
-    $("wxOrigin").href=a.source.url;
+    $("wxOrigin").hidden=!a.source.url;
+    if(a.source.url)$("wxOrigin").href=a.source.url;
+    else $("wxOrigin").removeAttribute("href");
     $("wxStyle").disabled=!!work||!cap;
     try{
       const t=document.createElement("template");
@@ -225,12 +231,12 @@
   on("wxJson",()=>single(W.collection(job),fileName()));
   on("wxSingle",()=>single(selected(),selected().title.slice(0,60)||"微信文章"));
   on("wxZip",()=>action(async signal=>{
+    if(!job?.queue.results.length)throw Error("请先读取至少一篇正文。");
     const archive=new JSZip();
-    const index=job.queue.results.map((a,i)=>{
+    job.queue.results.forEach((a,i)=>{
       const name=String(i+1).padStart(4,"0")+".json";
-      archive.file(name,JSON.stringify(a));return {name,title:a.title,...a.source};
+      archive.file(name,ArticleIO.file(a));
     });
-    archive.file("index.json",JSON.stringify({report:W.report(job),index},null,2));
     const blob=await archive.generateAsync({type:"blob"});
     signal.throwIfAborted();download(blob,fileName()+".zip");
   }));

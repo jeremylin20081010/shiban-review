@@ -128,7 +128,7 @@ const ArticlePanel=(()=>{
     const value=ArticleIO.pack(d,t);
     const title=d.blocks.find(b=>b.type==="title")?.text||"未命名图文";
     $("articleTitle").textContent=title;
-    $("articleStats").textContent=d.blocks.length+" 项 · "+n+" 张图片 · "+photoGroups(d.blocks).list.length+" 条图注";
+    $("articleStats").textContent=d.blocks.length+" 项 · "+n+" 张图片 · "+photoGroups(d.blocks).list.length+" 条图注"+(value.layout.capture?.tree?" · 已保存原模板组件":value.layout.capture?" · 仅段落样式":"");
     $("articleExcerpt").textContent=d.blocks.slice(0,9).map(b=>b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text.slice(0,90)).join("\n");
     $("articleImages").textContent=info;
     $("articleKeepRow").hidden=doc.theme==="auto"&&!Object.keys(doc.options).length;
@@ -177,7 +177,7 @@ const ArticlePanel=(()=>{
     const id=Number($("articleSource").value);
     clear();raw.value=rich="";
     if(!ext||!id)throw Error("请先在 Chrome 打开秀米或公众号图文。");
-    status.textContent="正在读取正文、段落类型和图片顺序…";
+    status.textContent="正在读取正文、图片和模板组件…";
     const tab=await chrome.tabs.get(id);
     if(!xiumi(tab.url)&&!wechat(tab.url))throw Error("页面已变化，请重新打开。");
     const results=await runOn(id,readProofPage,["article"],{allFrames:true});
@@ -187,7 +187,12 @@ const ArticlePanel=(()=>{
     const best=good.sort((x,y)=>score(y)-score(x))[0];
     if(!best)throw Error("没有找到可靠正文。请打开图文预览，或复制正文到此窗口。");
     status.textContent=best.missed?"有 "+best.missed+" 张临时或受限图片无法读取，请核对。":"";
-    stage(ArticleIO.fromPage(best));
+    const frame=results.find(entry=>entry.result===best);
+    const capture=await WxBrowser.readLayout(id,frame.documentId,signal);
+    const header={account:best.author||"",title:best.rows.find(row=>row.role==="title")?.text||""};
+    const prepared=WxBrowser.prepare(best,header,capture);
+    stage(prepared.article);
+    status.textContent=prepared.style;
   }));
   on("articleSave",()=>task(()=>{
     if(selection)download(ArticleIO.file(selection),(selection.title||"拾版文章").slice(0,64)+".json");

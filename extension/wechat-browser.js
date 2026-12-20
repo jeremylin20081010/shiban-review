@@ -91,7 +91,8 @@ function readWxHeader(){
   const account=read("#js_name")||read(".rich_media_meta_nickname");
   const date=read("#publish_time")||document.querySelector('meta[property="article:published_time"]')?.content||"";
   const title=read("#activity-name")||read(".rich_media_title");
-  const ready=!!document.querySelector("#js_content")&&!!account;
+  const content=document.querySelector("#js_content");
+  const ready=!!account&&!!content&&(!!content.innerText.trim()||!!content.querySelector("img"));
   const canonical=document.querySelector('link[rel="canonical"]')?.href||"";
   const shared=document.querySelector('meta[property="og:url"]')?.content||"";
   return {account,date,title,ready,url:location.href,canonical,shared,
@@ -284,7 +285,7 @@ const WxBrowser=(()=>{
     const rows=reading.rows.slice();
     if(header.title&&rows[0]?.role!=="title")rows.unshift({text:header.title,role:"title",runs:[]});
     const shift=rows.length-reading.rows.length;
-    const assets=reading.assets.map(a=>{
+    const assets=(reading.assets||[]).map(a=>{
       if(a.src.startsWith("data:"))return {...a,at:a.at+shift};
       const url=new URL(a.src);
       if(/(^|\.)(qpic\.cn|qlogo\.cn)$/.test(url.hostname))url.protocol="https:";
@@ -296,17 +297,18 @@ const WxBrowser=(()=>{
     });
     if(!assets.length&&rows.every(r=>r.role==="title"))throw Error("仅有标题，未读取到有效正文。");
     const article=ArticleIO.fromPage({...reading,author:header.account,rows,assets});
-    let style="未提取版式";
+    let style="已保存逐段排版 · 未提取到组件模板";
     if(capture?.styles){
       try{
         const styles=safeStyles(capture.styles);
         if(Object.keys(styles).length){
-          const tree=TemplateTree.sanitize(capture.tree);
+          let tree=null;
+          try{tree=TemplateTree.sanitize(capture.tree)}catch{/* Preserve paragraph and section styles. */}
           const sample={name:(header.account+" · "+header.title).slice(0,30),styles,tree,
             composition:safeComposition(capture.composition),color:isColor(capture.color)?capture.color:"#343d53"};
-          // Only store a layout that the normal article renderer accepts.
-          renderArticle(ArticleIO.decode(article).doc,sample);
-          article.layout.capture=sample;style=tree?"组件与样式":"段落样式";
+          article.layout.capture=sample;
+          article.layout.options.templateMode="source";
+          style=tree?"原模板组件与样式":"仅段落样式 · 缺少组件结构";
         }
       }catch{style="版式不兼容，已保留图文"}
     }
@@ -314,24 +316,27 @@ const WxBrowser=(()=>{
     if(capture?.missingArt||capture?.tree?.missed||capture?.tree?.omitted)style+=" · 部分装饰缺失";
     return {article,style};
   }
+  async function readLayout(tabId,documentId,signal){
+    const scope=documentId?{documentIds:[documentId]}:{frameIds:[0]};
+    signal.throwIfAborted();
+    try{
+      await chrome.scripting.executeScript({target:{tabId,...scope},files:["inspect.js","capture-tree.js"]});
+      const [frame]=await runOn(tabId,measurePage,[null,templateRules,"auto"],scope);
+      return frame?.result;
+    }catch{
+      return null;
+    }finally{signal.throwIfAborted()}
+  }
   async function collect(item,queue,signal){
     const url=W.resultLink(item.url);
     if(!url)throw Error("链接不受支持");
     return visit(url,false,signal,async(tabId,documentId,header)=>{
       const source=queue.inspect(item,header);
       if(!source)return;
-      const target={tabId,documentIds:[documentId]};
       if(header.account.length>128||header.title.length>512)throw Error("页面标题或账号名称异常");
       const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
-      signal.throwIfAborted();
-      let capture;
-      try{
-        await chrome.scripting.executeScript({target,files:["inspect.js","capture-tree.js"]});
-        const [frame]=await runOn(tabId,measurePage,[null,templateRules,"auto"],{documentIds:[documentId]});
-        capture=frame.result;
-      }catch{/* Text and photos are still usable when layout measurement fails. */}
-      signal.throwIfAborted();
-      const {article,style}=prepare(read.result,header,capture);
+      const capture=await readLayout(tabId,documentId,signal);
+      const {article,style}=prepare(read?.result,header,capture);
       queue.save(article,{...source,style});
     });
   }
@@ -343,16 +348,17 @@ const WxBrowser=(()=>{
     const job=WxLibrary.batch(W.range(period?.start,period?.end),[],[],false);
     for(const a of value.articles){
       const url=W.link(a?.source?.url),date=W.day(a?.source?.date),account=String(a?.source?.account||"").slice(0,128);
-      if(!url||!account||!date||a.schema!=="shiban.article")throw Error("合集来源或日期格式不正确。");
+      const temporary=a?.source?.temporary===true&&a.source.url==="";
+      if((!url&&!temporary)||!account||!date||a.schema!=="shiban.article")throw Error("合集来源或日期格式不正确。");
       const p=ArticleIO.decode(a),v=p.theme;
       let cap=null;
       if(v?.styles&&isColor(v.color))cap={name:String(v.name||"参考模板").slice(0,30),color:v.color,
         styles:safeStyles(v.styles),composition:safeComposition(v.composition),tree:TemplateTree.sanitize(v.tree)};
       const article=ArticleIO.pack(p.doc,cap);
-      job.queue.save(article,{account,date,url,style:cap?.tree?"组件与样式":cap?"段落样式":"未提取版式"});
+      job.queue.save(article,{account,date,url,...(temporary?{temporary:true}:{}),style:cap?.tree?"组件与样式":cap?"段落样式":"未提取版式"});
     }
     job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {query,openSearch,readOpened,collect,grant,serviceKey,request,prepare,reopen,vault};
+  return {query,openSearch,readOpened,readLayout,collect,grant,serviceKey,request,prepare,reopen,vault};
 })();

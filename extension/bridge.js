@@ -93,7 +93,7 @@ function measurePage(given,rules=templateRules,mode="auto"){
     const w=number(rect.width||el.getAttribute("width")||s.width,2000);
     const h=number(rect.height||el.getAttribute("height")||s.height,2000);
     const small=w>=8&&w<=90&&h<=102&&(!h||w/h<4&&h/w<4);
-    const url=img?(el.currentSrc||el.getAttribute("src")||el.getAttribute("data-src")):
+    const url=img?(el.getAttribute("data-src")||el.getAttribute("data-original")||el.currentSrc||el.getAttribute("src")):
       s.backgroundImage.match(/^url\(["']?([^"']+)["']?\)$/)?.[1];
     images.push({el,img,small,w,h,url:url||el.dataset.shibanArt||"",pos:elements.length});
   }
