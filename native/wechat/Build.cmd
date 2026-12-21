@@ -10,6 +10,6 @@ if not exist out mkdir out
 pushd out || exit /b 1
 "%CSC%" /nologo /platform:x64 /target:exe /out:Interop.exe ..\Interop.cs || exit /b 1
 Interop.exe || exit /b 1
-"%CSC%" /nologo /codepage:65001 /platform:x64 /target:winexe /out:ShibanWechat.exe /r:ShibanUIA.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ..\Host.cs ..\Search.cs || exit /b 1
+"%CSC%" /nologo /codepage:65001 /platform:x64 /target:winexe /out:ShibanWechat.exe /r:ShibanUIA.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ..\Host.cs ..\Search.cs ..\History.cs || exit /b 1
 popd
 echo Built out\ShibanWechat.exe and out\ShibanUIA.dll

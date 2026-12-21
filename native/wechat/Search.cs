@@ -11,8 +11,8 @@ namespace Shiban {
     sealed class Stop:Exception { public Stop(string code):base(code){} }
 
     // Only operate on an already open, inactive, public search document.
-    // Never open the client, click a result, switch tabs or send input events.
-    static class Search {
+    // A separate, explicit history request may open a verified public account.
+    static partial class Search {
         delegate bool EnumProc(IntPtr hwnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -305,7 +305,7 @@ namespace Shiban {
 
         internal static string PublicLink(string text){
             Uri u;
-            if(String.IsNullOrEmpty(text)||text.Length>4096||!Uri.TryCreate(text,UriKind.Absolute,out u)||
+            if(String.IsNullOrEmpty(text)||text.Length>65535||!Uri.TryCreate(text,UriKind.Absolute,out u)||
                 !Is(u.Scheme,"https","http")||u.Host!="mp.weixin.qq.com"||!u.IsDefaultPort||u.UserInfo!="")return "";
             const string prefix="https://mp.weixin.qq.com";
             if(Regex.IsMatch(u.AbsolutePath,@"^/s/[A-Za-z0-9_-]{5,128}$"))return prefix+u.AbsolutePath;

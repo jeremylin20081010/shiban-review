@@ -3,7 +3,7 @@ const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process");
 const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
-  const src=["Host.cs","Search.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
+  const src=["Host.cs","Search.cs","History.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
   assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
   // The sole child process belongs to the installer's explicit self-test,
   // targets only its verified, fixed installation and receives a ping.
@@ -30,7 +30,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   }
   run(process.env.ComSpec,["/d","/c","Build.cmd"]);
   const csc=path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
-  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:out/ShibanUIA.dll","Search.cs",path.join(__dirname,"WindowsSearch.cs")]);
+  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:out/ShibanUIA.dll","Search.cs","History.cs",path.join(__dirname,"WindowsSearch.cs")]);
   assert.match(run(path.resolve(cwd,"out/PolicyTest.exe"),[]),/passed/);
   const origin=spawnSync(path.resolve(cwd,"out/ShibanWechat.exe"),["https://example.invalid/"],opts);
   assert.equal(origin.status,2);
@@ -40,7 +40,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   assert.ok(!fs.existsSync(tmp));
   run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/InstallTest.exe","/main:InstallerFixture",
     "/r:out/ShibanUIA.dll","/r:System.Web.Extensions.dll","/r:System.Windows.Forms.dll","/r:System.Drawing.dll",
-    "Host.cs","Search.cs",path.join(__dirname,"WindowsInstall.cs")]);
+    "Host.cs","Search.cs","History.cs",path.join(__dirname,"WindowsInstall.cs")]);
   const [reply,legacy,current]=JSON.parse(run(path.join(cwd,"out","InstallTest.exe"),["sample"]));
   const parse=desktop({}).parse;
   assert.deepEqual(parse(reply,"示例"),{names:["示例大学"],links:[],titles:[]});
@@ -60,7 +60,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected"});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");

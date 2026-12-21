@@ -122,7 +122,7 @@ namespace Shiban {
             }catch(Exception ex){state.Text="请退出正在运行的助手，再从原安装包重试。"+ex.Message;}};
             form.Controls.AddRange(new Control[]{intro,id,install,check,remove,state});Application.Run(form);
         }
-        public class Query {public int version;public int revision;public string command;public string keyword;public string previous;public string target;}
+        public class Query {public int version;public int revision;public string command;public string keyword;public string previous;public string target;public string op;public string account;public string scope;public string card;}
         static byte[] Bytes(Stream stream,int length){
             if(length<1||length>2048)throw new InvalidDataException();
             var bytes=new byte[length];int offset=0;
@@ -156,7 +156,8 @@ namespace Shiban {
             Query q=Json.Deserialize<Query>(Utf8.GetString(Bytes(input,length)));
             if(q==null||q.version!=1)throw new Stop("request");
             clientRevision=q.revision;
-            if(q.command=="ping")return new{version=1,revision=2,code="connected"};
+            if(q.command=="ping")return new{version=1,revision=2,code="connected",history=1};
+            if(q.command=="history"&&q.revision==2)return Search.History(q.op,q.account,q.scope,q.card);
             if(q.command=="inspect")return new{version=1,revision=2,code=Search.Inspect()};
             if(q.command!="search"||String.IsNullOrWhiteSpace(q.keyword)||q.keyword.Length>80||
                 Regex.IsMatch(q.keyword,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new Stop("request");
