@@ -64,11 +64,13 @@ const WxArchive=(()=>{
       parts.push(value);
     }
     if(!bytes)throw Error();
-    const dataUrl=await new Promise((resolve,reject)=>{
-      const f=new FileReader();
-      f.onload=()=>resolve(f.result);f.onerror=reject;
-      f.readAsDataURL(new Blob(parts,{type:mime}));
-    });
+    // Keep chunks aligned to groups of three bytes. This preserves animated
+    // formats and avoids a second asynchronous Blob read for every image.
+    const raw=new Uint8Array(bytes);
+    let offset=0;
+    for(const part of parts){raw.set(part,offset);offset+=part.length}
+    let dataUrl="data:"+mime+";base64,";
+    for(let i=0;i<raw.length;i+=24576)dataUrl+=btoa(String.fromCharCode(...raw.subarray(i,i+24576)));
     return {dataUrl,bytes};
   }
   async function capture(html,signal,allowed=true){
@@ -168,7 +170,14 @@ const WxArchive=(()=>{
     const root=build(original,host);
     document.body.append(host);
     try{
-      await Promise.allSettled([...root.querySelectorAll("img[src]")].map(el=>el.decode()));
+      const photos=[...root.querySelectorAll("img[src]")];
+      if(photos.length){
+        let timer;
+        try{
+          await Promise.race([Promise.allSettled(photos.map(el=>el.decode())),
+            new Promise(resolve=>{timer=setTimeout(resolve,1800)})]);
+        }finally{clearTimeout(timer)}
+      }
       const reading=readProofPage("article",root);
       let layout;
       try{layout=await measurePage(root,templateRules,"auto")}catch{}

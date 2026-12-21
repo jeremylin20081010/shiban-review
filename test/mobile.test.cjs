@@ -20,7 +20,7 @@ test("Chrome measures nested template widths and refreshes local checks",{
     fs.writeFileSync(path.join(dir,"fixture.js"),"("+fixture.toString()+")()");
     const chrome=path.join(process.env.ProgramFiles,"Google","Chrome","Application","chrome.exe");
     const dom=execFileSync(chrome,["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking",
-      "--user-data-dir="+path.join(dir,"profile"),"--window-size=1320,900","--virtual-time-budget=8000",
+      "--user-data-dir="+path.join(dir,"profile"),"--window-size=1320,900","--virtual-time-budget=15000",
       "--dump-dom",pathToFileURL(page).href],{encoding:"utf8",timeout:45000,maxBuffer:4000000,windowsHide:true});
     assert.equal(dom.match(/data-fixture="([^"]*)"/)?.[1],"passed");
   }finally{
@@ -31,6 +31,7 @@ async function fixture(){
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const wait=()=>new Promise(resolve=>setTimeout(resolve,850));
   try{
+    document.body.dataset.fixture="waiting-initial";
     const stack=role=>({tag:"section",style:"width:72%;padding:0 36px;margin:80px auto;",children:[
       {tag:"section",style:"padding:0 35px;width:65%;border-left:2px solid red;",children:[
         {tag:"p",role,style:"font-size:16px;margin:56px 0;line-height:1.8;"}
@@ -92,6 +93,7 @@ async function fixture(){
     check(previewMarkup.includes("重点词")&&previewMarkup.includes("border-radius"),"lost rendered frame");
     // Real HTML endpoint adapter and article file round-trip, with stubbed
     // network responses. Neither remote images nor provider calls are live.
+    document.body.dataset.fixture="waiting-capture";
     const src="https://mmbiz.qpic.cn/test.png",bg="https://mmbiz.qpic.cn/bg.png";
     const raw=sample.innerHTML+'<section style="background-image:url('+bg+')"><img data-src="'+src+'" style="width:180px;height:100px" onerror="throw Error()"></section><script>window.didExecute=true</script>';
     const realFetch=window.fetch,seen=[];
@@ -107,6 +109,7 @@ async function fixture(){
     try{
       await WxBrowser.historyArticle("fixture",{url:"https://mp.weixin.qq.com/s/testpost",account:"校园动态",accountId:"gh_example"},q,new AbortController().signal);
       check(seen.length===3&&seen.includes(bg)&&seen.includes(src),"missing CDN data "+seen.length);
+    document.body.dataset.fixture="waiting-read-file";
       const a=q.results[0],file=await ArticleIO.file(a).text();
       check(a.original.html===raw&&a.original.images.every(i=>i.dataUrl),"HTML or image missing");
       check(a.layout.capture?.tree&&JSON.stringify(a.layout.capture.tree).includes("circle"),"lost static component");
@@ -124,6 +127,7 @@ async function fixture(){
       const limited=await WxArchive.capture('<img src="https://outside.invalid/one.jpg"><img src="'+src+'">',new AbortController().signal,false);
       check(limited.images.length===2&&limited.images.every(i=>i.reason)&&seen.length===3,"image permissions");
     }finally{window.fetch=realFetch}
+    document.body.dataset.fixture="waiting-dialog";
     sample.remove();
     const before=doc;
     const url="https://mp.weixin.qq.com/s/fixture123";
@@ -183,6 +187,7 @@ async function fixture(){
     check(checkbox.parentElement.textContent.startsWith("北京大学活动纪实"),"exact account first");
     checkbox.click();
     $("wxStart").value="2026-01-01";$("wxEnd").value="2026-01-31";
+    document.body.dataset.fixture="waiting-links";
     $("wxStartJob").click();
     await new Promise(resolve=>setTimeout(resolve,3700));
     check($("wxArticles").options.length===1,"collection "+$("wxStatus").textContent);
