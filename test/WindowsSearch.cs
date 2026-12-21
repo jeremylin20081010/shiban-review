@@ -14,6 +14,27 @@ class Tests {
         Check(!Search.WindowMatches("Weixin","mmui::MainWindow","微信"));
         Check(!Search.WindowMatches("chrome","Chrome_WidgetWin_1","搜一搜"));
         Check(!Search.WindowMatches("WeChat","Chrome_WidgetWin_1","微信聊天"));
+        // Both text-only and interactive category rows can identify Search.
+        Check(Search.CategoryRow(true,true,5,true));
+        Check(Search.CategoryRow(true,true,2,false));
+        Check(!Search.CategoryRow(true,true,0,true));
+        Check(!Search.CategoryRow(true,false,5,true));
+        var field=new double[]{100,250,390,42};
+        Check(Search.SameRow(field,new double[]{515,254,70,36}));
+        Check(!Search.SameRow(field,new double[]{515,6,20,20}));
+        Check(!Search.SameRow(field,new double[]{20,254,35,35}));
+        Check(!Search.SameRow(field,null));
+        Check(Search.SearchSurface(true,false,true,false,"搜索","",false,false));
+        Check(Search.SearchSurface(false,true,true,false,"","搜一搜…",false,false));
+        Check(Search.SearchSurface(false,true,true,false,"","",true,false));
+        Check(Search.SearchSurface(true,false,false,false,"搜索","",false,false));
+        Check(Search.SearchSurface(false,false,true,true,"","",false,false));
+        Check(!Search.SearchSurface(false,false,true,false,"搜索","",false,false));
+        Check(!Search.SearchSurface(false,false,true,false,"","",true,false));
+        Check(!Search.SearchSurface(true,true,true,true,"发送消息","",true,true));
+        Check(!Search.SearchSurface(false,false,false,false,"搜一搜","",true,true));
+        Check(!Search.SearchSurface(false,true,true,false,"","",false,false));
+        Check(!Search.Dedicated("微信"));
         Reject("另一个关键词",true,"occupied");
         Reject("",false,"no_submit");
         Search.Permission("", "北京大学",true);

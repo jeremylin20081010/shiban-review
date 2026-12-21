@@ -11,7 +11,7 @@
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
     $("wxRecovery").hidden=!retry||!bad||offline.checked;
   }
-  const lock=["wxNative","wxPing","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
+  const lock=["wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
@@ -264,6 +264,16 @@
   }
   on("wxNative",()=>desktop(true));
   on("wxPing",()=>desktop(false));
+  on("wxInspect",()=>action(async signal=>{
+    const status=$("wxNativeStatus");
+    status.classList.remove("wxError");
+    status.textContent="正在检查独立搜一搜窗口，不会输入或提交…";
+    try{status.textContent=await WxDesktop.inspect(signal)}
+    catch(e){
+      status.classList.add("wxError");
+      status.textContent=signal.aborted?"已取消。":e.message;
+    }
+  }));
   on("wxPickLinks",()=>{for(const {box,a} of accountMap.values())if(a.rawLink)box.checked=true});
   on("wxLocal",()=>{$("wxKeyword").value="";search(false,"local")});
   on("wxAddFeed",()=>$("wxFeedFile").click());

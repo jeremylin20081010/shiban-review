@@ -7,20 +7,37 @@ const WxDesktop=(()=>{
   let last=null;
   const forget=()=>{last=null};
   const errors={
-    closed:"请在电脑版微信单独打开「搜一搜」，保持窗口未最小化，再切回拾版。",
+    closed:"WX-20 · 未找到独立搜一搜窗口。请保持窗口未最小化，再切回拾版。",
+    document:"WX-21 · 发现微信窗口，但它没有提供可识别的搜索页面。请等待页面加载后再试。",
+    documents:"WX-22 · 同一窗口有多个可见页面，无法安全确定搜索范围。",
+    framework:"WX-23 · 此微信版本的页面控件类型暂不支持。",
+    identity:"WX-24 · 未能确认这是独立的搜一搜页面。不会在普通微信窗口里输入。",
+    field:"WX-25 · 已识别页面，但没有找到可见搜索框。请确认页面已加载。",
+    fields:"WX-26 · 检测到多个可见输入框，无法确认哪一个用于搜一搜。",
+    field_type:"WX-27 · 不能确认输入框用途，已停止。不会使用消息输入框。",
+    value:"WX-28 · 搜索框没有向 Windows 提供后台读写接口。",
+    read_only:"WX-29 · 搜索框只读。可在独立窗口先搜一次，再回拾版用相同关键词试读。",
+    buttons:"WX-32 · 同一行有多个可用的搜索按钮。为避免点错，已停止。",
+    provider:"WX-31 · Windows 读取控件时中断。请等页面稳定后重试窗口检测。",
     busy:"搜索窗口正在使用或已切到前台。已停止，不会尝试切回。",
     occupied:"独立搜索栏中已有其他文字，助手没有覆盖。请留空后再试。",
     multiple:"检测到多个搜一搜窗口，无法确认目标。请只留一个独立搜索窗口。",
-    no_submit:"此版本未提供可后台调用的搜索按钮。助手不会模拟回车。",
+    no_submit:"WX-30 · 已识别搜索框，但没有唯一可后台调用的搜索按钮。可在独立窗口先搜一次，再回拾版用相同关键词试读。",
     focus:"当前 Windows 无法关闭自动聚焦，已停止。",
     changed:"搜索页面或输入发生变化，助手已停止。",
     empty:"未读到可核实的新账号或公开原文链接。该版本可能只显示卡片，不公开链接。",
-    unsupported:"此窗口未提供可识别的独立搜索控件。助手没有使用聊天框或模拟输入。",
+    unsupported:"WX-19 · 旧版助手无法识别此窗口。请安装支持首页识别的新版助手。",
     request:"请求不受支持，请检查关键词或更新助手。"
   };
-  function parse(reply,word){
+  function parse(reply,word,inspect=false){
     if(reply?.version!==1)throw Error("助手版本不兼容，请更新 Windows 助手。");
+    if(inspect&&reply.code==="request")throw Error("WX-19 · 此助手不支持窗口检测。请下载新版助手，点「安装或更新」。");
     if(Object.hasOwn(errors,reply.code))throw Error(errors[reply.code]);
+    if(inspect){
+      if(reply.code==="home_ready")return "已识别搜一搜首页。搜索框和提交按钮可用，未输入关键词。";
+      if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
+      throw Error("窗口检测回复无效，请更新助手。");
+    }
     if(!word&&reply.code==="connected")return true;
     if(!word||reply.code!=="ok"||!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("助手回复无效。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&
@@ -47,7 +64,7 @@ const WxDesktop=(()=>{
     if(/permission|nativeMessaging|user gesture/i.test(reason))return Error("WX-07 · 本机通信权限未生效。请重新加载拾版，关闭旧窗口，再点「检测连接」并允许权限。");
     return Error("WX-08 · 无法连接微信助手。请打开新版助手执行「检查安装」，再重试。");
   }
-  async function request(word,signal){
+  async function request(word,signal,inspect=false){
     if(typeof chrome==="undefined"||!chrome.runtime?.id||!chrome.permissions?.request)
       throw Error("微信助手仅支持 Windows 上的完整 Chrome 扩展。");
     if(word.length>80||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(word))throw Error("请使用 80 字以内的单行关键词。");
@@ -78,12 +95,12 @@ const WxDesktop=(()=>{
         port.onMessage.addListener(reply=>{
           if(done)return;
           try{
-            const value=parse(reply,word);
+            const value=parse(reply,word,inspect);
             if(word)last=typeof reply.target==="string"&&/^[0-9:-]{3,256}$/.test(reply.target)?{target:reply.target,previous:word}:null;
             finish(null,value);
           }catch(e){finish(e)}
         });
-        port.postMessage(word?{version:1,command:"search",keyword:word,...last}:{version:1,command:"ping"});
+        port.postMessage(inspect?{version:1,command:"inspect"}:word?{version:1,command:"search",keyword:word,...last}:{version:1,command:"ping"});
       }catch(e){unavailable(e?.message)}
     });
   }
@@ -101,5 +118,5 @@ const WxDesktop=(()=>{
     });
     return rows;
   }
-  return {request,parse,candidates,forget};
+  return {request,parse,candidates,forget,inspect:signal=>request("",signal,true)};
 })();

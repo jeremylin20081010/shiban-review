@@ -148,6 +148,7 @@ namespace Shiban {
             Query q=Json.Deserialize<Query>(Utf8.GetString(Bytes(input,length)));
             if(q==null||q.version!=1)throw new Stop("request");
             if(q.command=="ping")return new{version=1,code="connected"};
+            if(q.command=="inspect")return new{version=1,code=Search.Inspect()};
             if(q.command!="search"||String.IsNullOrWhiteSpace(q.keyword)||q.keyword.Length>80||
                 Regex.IsMatch(q.keyword,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new Stop("request");
             return Search.Run(q.keyword.Trim(),q.previous,q.target);
@@ -161,7 +162,7 @@ namespace Shiban {
             var worker=new Thread(()=>{
                 try{response=Respond();}
                 catch(Stop e){response=new{version=1,code=e.Message};}
-                catch{response=new{version=1,code="unsupported"};}
+                catch{response=new{version=1,code="provider"};}
             });
             worker.IsBackground=true;worker.SetApartmentState(ApartmentState.MTA);worker.Start();
             if(!worker.Join(14500))return 3;
