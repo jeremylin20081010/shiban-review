@@ -32,21 +32,50 @@ test("accept canonical WeChat articles only and keep distinct positions in multi
     "https://mp.weixin.qq.com/cgi-bin/home","https://weixin.sogou.com/other?url=a","javascript:alert(1)"])
     assert.equal(W.resultLink(url),"");
 });
-test("public keyword search groups accounts, reads exact matches across pages, and deduplicates",async()=>{
+test("supplementary public search never queries an account name as history",async()=>{
   const accounts=W.publicAccounts([post(a),post(a+"?scene=xx"),{...post(b),account:"另一个号"}]);
-  assert.equal(accounts.length,2);
   const job=W.batch(period,[accounts[0]],[],false);
-  const pages=[];
-  await W.run(job,task(async source=>{
-    pages.push(source.next);
-    return source.next===1?{rows:[post(a),{...post(b),account:"另一个号"}],next:2}:
-      {rows:[post(b),post("https://mp.weixin.qq.com/s/articleC","2025-12-31")],next:null};
-  }));
-  assert.deepEqual(pages,[1,2]);
-  assert.deepEqual(job.queue.results.map(r=>r.source.url),[a,b]);
-  assert.equal(job.queue.summary().outside,1);
+  await W.run(job,task(async()=>assert.fail("unrequested search page")));
+  assert.deepEqual(job.queue.results.map(r=>r.source.url),[a]);
+  assert.equal(job.queue.summary().duplicates,1);
   assert.ok(job.done);
   assert.equal(W.report(job).overview.medianBodyChars,2);
+});
+test("account history ignores search hits and covers multiple posts, days and same-name accounts",async()=>{
+  const id="gh_alfa",other="gh_beta",z=a+"Z";
+  const job=W.batch(period,[{id,name:account,seeds:[post(z)]},{id:other,name:account}],[],true);
+  assert.equal(job.queue.todo.length,0);
+  const seen=[];
+  const item=(url,idx,publish_time)=>({url,idx,app_msg_id:"123",title:"不含任何搜索词",publish_time});
+  const page=async source=>{
+    seen.push([source.id,source.next]);
+    if(source.id===other)return {rows:[],next:null};
+    if(!source.next)return W.apiPage({items:[item(z,3,"2025-12-30"),item(a,1,"2025-12-31T16:00:00Z")],has_more:true,next_cursor:"second"},false);
+    return W.apiPage({items:[item(b,2,"2026-01-31T15:59:59Z"),item(b+"other",2,"2026-01-11")],has_more:false},false);
+  };
+  await W.run(job,task(page));
+  assert.deepEqual(seen,[[id,""],[other,""],[id,"second"]]);
+  assert.deepEqual(job.queue.results.map(x=>[x.source.accountId,x.source.url]),[[id,a],[id,b]]);
+  assert.equal(job.queue.summary().duplicates,1);
+  assert.ok(W.report(job).history.every(h=>h.exhausted));
+  assert.equal(job.queue.summary().outside,1);
+  assert.throws(()=>job.queue.inspect({accountId:id},{accountId:other,...post(a)}),/不符/);
+  assert.throws(()=>W.batch(period,[{id:"名字",name:account}],[],true),/ID/);
+});
+test("history body uses a clean URL, rejects other accounts and empty bodies before saving",async()=>{
+  const calls=[];
+  let data={account_id:"gh_other",html:"<p>wrong</p>"};
+  const api=service({fetch:async(url,init)=>{
+    calls.push(url);assert.deepEqual(JSON.parse(init.body),{url:a});
+    assert.equal(init.credentials,"omit");assert.equal(init.redirect,"error");
+    return {ok:true,json:async()=>({data})};
+  }});
+  const q=W.createQueue(period),row={...post(a+"?pass_ticket=private"),accountId:"gh_test"};
+  await assert.rejects(api.historyArticle("test",row,q,new AbortController().signal),/不符/);
+  data={account_id:row.accountId,html:""};
+  await assert.rejects(api.historyArticle("test",row,q,new AbortController().signal),/原文/);
+  assert.deepEqual(calls,Array(2).fill("https://api.xmedi.cn/api/v1/wechat/articles/html"));
+  assert.equal(q.results.length,0);
 });
 test("search reader uses the public byline, ignores sidebar and reports challenges",()=>{
   const reader=new Function("WxLibrary",browser+"\nreturn readWxSearch;")(W);
@@ -77,7 +106,7 @@ test("retain bylines without reusable URLs, sort exact names first and keep unsa
   assert.deepEqual(people.map(x=>x.name),["北京大学","北京大学图书馆","校园"]);
   const job=W.batch(period,people,[],false);
   assert.deepEqual(job.queue.todo.map(x=>x.url),[b,a]);
-  assert.equal(job.pages.length,3);
+  assert.equal(job.pages.length,0);
   assert.doesNotMatch(JSON.stringify(people),/javascript:/);
 });
 test("an article reached through a temporary search URL must expose a public permalink",()=>{

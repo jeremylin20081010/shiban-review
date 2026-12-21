@@ -1,7 +1,7 @@
 "use strict";
 (()=>{
   const W=WxLibrary,B=WxBrowser,dlg=$("wxLibrary"),select=$("wxArticles"),paid=$("wxPaid");
-  let accountMap=new Map(),query="",next=null,work=null,job=null,shown=0;
+  let originalView=false,accountMap=new Map(),query="",next=null,work=null,job=null,shown=0;
   const selected=()=>job?.queue.results[Number(select.value)];
   const notice=(msg,bad=false)=>{
     $("wxStatus").textContent=msg;$("wxStatus").classList.toggle("wxError",bad);
@@ -11,13 +11,13 @@
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
     $("wxRecovery").hidden=paid.checked||!bad;
   }
-  const lock=["wxOpenPage","wxReadPage","wxReopen","wxSearch","wxPaid","wxKey","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxCap","wxImport","wxStyle"];
+  const lock=["wxOpenPage","wxReadPage","wxReopen","wxSearch","wxPaid","wxKey","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxCap","wxBodyCap","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
-    for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work;
+    for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
     $("wxContinue").hidden=!!work||!job||job.done;
-    $("wxContinue").textContent=job?.paid&&job.pages.length?"继续查询（收费）":"继续";
+    $("wxContinue").textContent=job?.paid&&(job.pages.length||job.queue.todo.some(x=>x.accountId))?"继续查询（收费）":"继续";
     $("wxOverview").hidden=!job?.queue.results.length;
     if(job?.queue.results.length&&!work){
       const o=W.overview(job.queue.results);
@@ -35,11 +35,13 @@
   function detail(){
     if(!job)return "";
     const s=job.queue.summary(),pages=job.pages.length;
-    const notes=s.notes.concat(s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
+    const coverage=(job.history||[]).map(a=>a.name+" · 已查 "+a.pages+" 页，列出 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.exhausted?" · 已到列表末页":" · 未确认到末页"));
+    const notes=coverage.concat(s.notes,s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
     $("wxReport").hidden=!notes.length;$("wxIssues").textContent=notes.join("\n");
     const templates=job.queue.results.filter(a=>a.layout?.capture?.tree).length;
+    const archived=job.queue.results.filter(a=>a.original?.html).length;
     const failure=s.errors.length?"\n最近失败 · "+s.errors.at(-1).reason:"";
-    return "成功 "+s.success+" 篇 · 含组件模板 "+templates+" 篇"+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查"+failure;
+    return "成功 "+s.success+" 篇 · 含原文 HTML "+archived+" 篇 · 含组件模板 "+templates+" 篇"+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查"+failure;
   }
   function refresh(msg="",bad=false){
     const items=job?.queue.results||[];
@@ -59,6 +61,19 @@
     if(a.source.url)$("wxOrigin").href=a.source.url;
     else $("wxOrigin").removeAttribute("href");
     $("wxStyle").disabled=!!work||!cap;
+    $("wxView").hidden=!a.original;
+    $("wxView").textContent=originalView?"查看可编辑版":"查看原文排版";
+    if(a.original){
+      stats.unshift(WxArchive.summary(a.original));
+      if(originalView)try{
+        const host=document.createElement("div");
+        host.style.contain="layout paint";
+        WxArchive.build(a.original,host);
+        paper.replaceChildren(host);paper.parentElement.scrollTop=0;
+        $("wxStats").textContent="原文静态预览 · "+stats.join(" · ");
+        return;
+      }catch{stats.push("原文预览失败，已显示可编辑版")}
+    }
     try{
       const t=document.createElement("template");
       t.innerHTML=renderArticle(p.doc,cap||builtin[0]);
@@ -86,13 +101,15 @@
       const known=accountMap.get(a.id);
       if(known){
         if(a.seeds?.length){
-          if(!known.a.seeds.length)known.sub.textContent=a.example||a.name;
+          if(!known.a.seeds.length){known.sub.textContent=a.example||a.name;delete known.box.dataset.unavailable}
           known.a.seeds.push(...a.seeds);
         }
         continue;
       }
       const box=document.createElement("input"),row=document.createElement("label"),info=document.createElement("span"),sub=document.createElement("small");
-      box.type="checkbox";info.textContent=a.name;sub.textContent=a.seeds&&!a.seeds.length?"已识别署名，批量读取时将重新查找文章":a.example||a.id;
+      box.type="checkbox";info.textContent=a.name;sub.textContent=a.seeds&&!a.seeds.length?"只有署名，缺少文章链接":a.example||a.id;
+      if(a.seeds&&!a.seeds.length){row.title=sub.textContent="此页没有可读取的链接";box.dataset.unavailable="true"}
+      if(!a.seeds)sub.textContent=[a.example,a.id].filter(Boolean).join(" · ");
       info.append(sub);row.append(box,info);$("wxAccounts").append(row);accountMap.set(a.id,{box,a,sub});
     }
   }
@@ -112,9 +129,11 @@
     if(!Number.isInteger(n)||n<1||n>100)throw Error("请设置 1 到 100 的历史列表查询上限。");
     return n;
   }
-  async function access(isPaid,requests){
-    if(isPaid&&!confirm("将向极媒发送搜索词或所选公众号 ID，最多请求 "+requests+" 次。按服务商实际价格计费，空结果也可能计费。确认继续？"))throw Error("已取消，没有调用付费服务。");
-    if(!await B.grant(isPaid))throw Error(isPaid?"未授权极媒服务。":"搜索需要允许访问 www.sogou.com。也可以直接粘贴微信文章链接。");
+  async function access(isPaid,lists,bodies=0){
+    const plan=bodies?"将向极媒发送选中的公众号 ID 和历史文章链接。最多查 "+lists+" 页历史，取 "+bodies+" 篇正文，按文档价约 ¥"+(lists*.12+bodies*.15).toFixed(2)+"。":"将向极媒发送搜索词，查 1 页公众号，按文档价约 ¥0.15。";
+    if(isPaid&&!$("wxKey").value.trim()&&!await KeyStore.has(B.vault))throw Error("查公众号历史需要极媒密钥。请填入你自己的密钥，或直接粘贴文章链接免费读取。");
+    if(isPaid&&!confirm(plan+"按实际调用计费，空结果也可能计费，以服务商现价为准。继续吗？"))throw Error("已取消，没有调用付费服务。");
+    if(!await B.grant(isPaid,!!bodies))throw Error(isPaid?"未授权极媒服务。":"搜索需要允许访问 www.sogou.com。也可以直接粘贴微信文章链接。");
     return isPaid?B.serviceKey($("wxKey").value):"";
   }
   async function remember(key){
@@ -154,14 +173,14 @@
         displayAccounts(list);next=res.more?cursor+1:null;
         const namedOnly=list.filter(a=>!a.seeds.length).length;
         detail="本页识别 "+list.length+" 个署名，"+res.rows.length+" 条可用文章链接。";
-        if(namedOnly)detail+=namedOnly+" 个署名需重新查找文章。";
+        if(namedOnly)detail+=namedOnly+" 个署名无可读链接。";
         if(!list.length){
           query=word;
           feedback("搜狗微信本页没有返回相关结果。请打开搜索页核对，或换个关键词。",true);return;
         }
       }
       query=word;retry=null;
-      feedback(accountMap.size?detail+"共 "+accountMap.size+" 个候选账号，请勾选。":"历史列表未返回匹配的公众号。",!accountMap.size);
+      feedback(accountMap.size?detail+"共 "+accountMap.size+(api?" 个公众号，请按认证主体和 ID 勾选。":" 个署名，仅处理已加载的搜索结果。"):"搜一搜未返回可用公众号，可换个关键词。",!accountMap.size);
     },true);
   }
   async function start(signal,resume){
@@ -171,25 +190,36 @@
     if(!resume&&$("wxLinks").value.trim()&&!manual.length)throw Error("未识别到有效微信原文链接，请用微信的「复制链接」。");
     const batch=resume?job:W.batch(W.range($("wxStart").value,$("wxEnd").value),accounts,manual,paid.checked);
     if(!resume&&job&&(job.queue.results.length||!job.done)&&!confirm("开始新批次会清空上一次的结果与进度。已下载需要保留的文章吗？"))return;
-    if(resume&&batch.pages.length&&batch.paid!==paid.checked)throw Error("请切回原批次使用的查询方式后再继续。");
-    const quota=batch.paid&&batch.pages.length?cap():10;
-    const key=batch.pages.length?await access(batch.paid,quota):"";
+    if(resume&&(batch.pages.length||batch.queue.todo.some(i=>i.accountId))&&batch.paid!==paid.checked)throw Error("请切回原批次使用的查询方式后再继续。");
+    const billing=batch.paid&&(batch.pages.length||batch.queue.todo.some(i=>i.accountId));
+    const quota=batch.pages.length?cap():0;
+    const max=billing?Number($("wxBodyCap").value):0;
+    if(billing&&(!Number.isInteger(max)||max<1||max>100))throw Error("请设置 1 到 100 的正文读取上限。");
+    const key=billing?await access(true,quota,max):"";
+    const allowed=!!billing||await B.allowImages();
+    let used=0;
     signal.throwIfAborted();
     if(!resume){
-      job=batch;shown=0;select.replaceChildren();$("wxPreview").replaceChildren();$("wxStats").textContent="";
+      job=batch;shown=0;$("wxView").hidden=true;select.replaceChildren();$("wxPreview").replaceChildren();$("wxStats").textContent="";
     }
+    const checkBodyLimit=()=>{
+      if(used>=max)throw Object.assign(Error("已到本轮正文上限。继续将重新确认费用。"),{pause:true});
+    };
     const page=async source=>{
-      if(batch.paid){
-        const result=await B.request(key,{account_id:source.id,cursor:source.next,page_size:100},signal);
-        await remember(key);return result;
-      }
-      const data=await B.query(source.name,source.next,signal);
-      return {rows:data.rows,unlinked:data.unlinked,next:data.more?source.next+1:null};
+      checkBodyLimit();
+      const result=await B.request(key,{account_id:source.id,cursor:source.next,page_size:100},signal);
+      await remember(key);return result;
+    };
+    const read=async(item,queue,abort)=>{
+      if(!item.accountId)return B.collect(item,queue,abort,allowed);
+      checkBodyLimit();
+      used++;
+      await B.historyArticle(key,item,queue,abort);
     };
     controls();refresh("开始读取已选范围…");
-    await W.run(job,{page,read:B.collect,signal,quota,update:refresh,
-      wait:kind=>new Promise(resolve=>setTimeout(resolve,kind==="list"?2100:1250))});
-    refresh(job.done?"已处理本批可用结果。":"已达本批列表页数上限，点「继续」读取后续页。");
+    await W.run(job,{page,read,signal,quota,update:refresh,
+      wait:kind=>new Promise(resolve=>setTimeout(resolve,billing||kind==="list"?2100:1250))});
+    refresh(job.done?(job.history.some(a=>!a.exhausted||a.invalid)||job.queue.errors.length?"已停止，有未覆盖或未读到的内容，详见报告。":"已处理本批可用结果。"):"已达本批列表页数上限，点「继续」读取后续页。");
   }
   on("wxReopen",()=>$("wxFile").click());
   $("wxFile").onchange=()=>{
@@ -207,11 +237,14 @@
       $("wxEnd").value=W.chinaDay();$("wxStart").value=W.chinaDay(Date.now()-29*86400000);
     }
     show("wxLibrary");controls();$("wxKeyword").focus();
+    if(paid.checked)KeyStore.has(B.vault).then(ok=>{if(ok)$("wxKey").placeholder="已在本机加密保存，留空沿用"}).catch(()=>{});
   });
   paid.onchange=()=>{
     resetSearch();$("wxBilling").hidden=!paid.checked;
     $("wxKey").value="";
-    $("wxHint").textContent=paid.checked?"已选极媒，搜索与历史列表按次收费。":"免费公开搜索按文章署名找号，可能漏收。";
+    $("wxSearch").textContent=paid.checked?"搜公众号":"搜文章";
+    $("wxMore").textContent=paid.checked?"更多公众号":"更多搜索结果";
+    $("wxHint").textContent=paid.checked?"微信搜一搜找号，再按账号 ID 查询历史。极媒按次收费。":"免费仅查搜狗微信收录的文章，按署名分组。此模式不能查账号历史。";
     if(paid.checked)KeyStore.has(B.vault).then(ok=>{if(ok)$("wxKey").placeholder="已在本机加密保存，留空沿用"}).catch(()=>{});
   };
   $("wxKeyword").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)search(false)};
@@ -222,6 +255,7 @@
   on("wxContinue",()=>action(signal=>start(signal,true)));
   on("wxPause",()=>work?.abort());
   dlg.addEventListener("close",()=>{work?.abort();$("wxKey").value=""});
+  on("wxView",()=>{originalView=!originalView;preview()});
   select.onchange=preview;
   const fileName=()=>{const p=job.queue.summary().period;return "公众号参考-"+p.start+"至"+p.end};
   function single(value,name){

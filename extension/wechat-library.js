@@ -90,8 +90,9 @@ const WxLibrary=(()=>{
         rows.push({id:item.account_id,name:String(item.name).slice(0,100),example:String(item.verify_name||item.alias||"").slice(0,128)});
       }else{
         const url=link(item?.url);
+        const message=/^\d{1,32}$/.test(item?.app_msg_id)&&/^\d{1,5}$/.test(item?.idx)?item.app_msg_id+":"+item.idx:"";
         if(!url){invalid++;continue}
-        rows.push({url,title:String(item.title||"").slice(0,512),date:day(item.publish_time)});
+        rows.push({url,...(message?{message}:{}),title:String(item.title||"").slice(0,512),date:day(item.publish_time)});
       }
     }
     return {rows,next,invalid};
@@ -126,13 +127,14 @@ const WxLibrary=(()=>{
   function createQueue(period){
     const seen=new Set(),todo=[],results=[],errors=[],notes=[],accepted=new Set();
     let outside=0,duplicates=0;
-    function add(row,account=""){
+    function add(row,account="",accountId=""){
       const url=resultLink(row.url);
       if(!url)return;
       const hint=day(row.date);
       if(hint&&!within(hint,period)){outside++;return}
-      if(seen.has(url)){duplicates++;return}
-      seen.add(url);todo.push({url,account,date:hint,title:row.title||""});
+      const key=accountId&&row.message?accountId+":"+row.message:url;
+      if(seen.has(url)||seen.has(key)){duplicates++;return}
+      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||""});
     }
     function inspect(item,meta){
       const url=link(meta.url)||link(meta.canonical)||link(meta.shared),name=String(meta.account||"").trim().slice(0,128);
@@ -140,12 +142,13 @@ const WxLibrary=(()=>{
       // Never export the signed URL. Only accept a verified article page.
       const temporary=meta.ready===true&&resultLink(meta.url).startsWith("https://mp.weixin.qq.com/s?");
       if(!name||(!url&&!temporary))throw Error("未识别到公开原文或公众号名称");
-      if(item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
+      if(item.accountId&&meta.accountId&&item.accountId!==meta.accountId)throw Error("正文所属公众号与所选账号不符");
+      if(!(item.accountId&&item.accountId===meta.accountId)&&item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
       const date=day(meta.date)||item.date;
       if(!date)throw Error("缺少可靠的发布日期，未纳入日期范围");
       if(!within(date,period)){outside++;return null}
       if(accepted.has(url)){duplicates++;return null}
-      return {url,account:name,date,...(!url?{temporary:true}:{})};
+      return {url,account:name,date,...(item.accountId?{accountId:item.accountId}:{}),...(!url?{temporary:true}:{})};
     }
     function save(value,source){
       const key=source.url||JSON.stringify([source.account,source.date,value.title,value.blocks.map(b=>b.text||b.src)]);
@@ -161,7 +164,7 @@ const WxLibrary=(()=>{
     return {add,inspect,save,fail,todo,results,notes,errors,summary};
   }
   function report(job){
-    return {...job.queue.summary(),unfinishedAccounts:job.pages.map(a=>a.name),
+    return {...job.queue.summary(),history:job.history||[],unfinishedAccounts:job.pages.map(a=>a.name),
       overview:overview(job.queue.results)};
   }
   function collection(job){
@@ -171,14 +174,20 @@ const WxLibrary=(()=>{
   // Checkpoints are in memory only and never written to the portable JSON.
   function batch(period,accounts,manual,paid){
     const queue=createQueue(period);
-    const pages=accounts.map(a=>({id:a.id,name:a.name,next:paid?"":1,visited:new Set()}));
-    for(const a of accounts)for(const row of a.seeds||[])queue.add(row,a.name);
+    // Search cards never seed an account history. Only a stable account ID
+    // can be used to enumerate posts, including ones unrelated to the query.
+    const history=paid?accounts.map(({id,name})=>{
+      if(!/^gh_[A-Za-z0-9_-]+$/.test(id))throw Error("缺少有效公众号原始 ID，请重新搜号。");
+      return {id,name,pages:0,listed:0,invalid:0,oldest:"",newest:"",exhausted:false};
+    }):[];
+    const pages=history.map(stats=>({id:stats.id,name:stats.name,next:"",visited:new Set(),stats}));
+    if(!paid)for(const a of accounts)for(const row of a.seeds||[])queue.add(row,a.name);
     for(const url of manual)queue.add({url});
-    if(accounts.length)queue.notes.push(paid?"以第三方可返回的历史列表为准。":"公开搜索可能漏收文章，名称相同的账号需结合原文确认。");
-    return {queue,pages,paid,done:false};
+    if(accounts.length)queue.notes.push(paid?"以第三方可返回的历史列表为准。":"仅处理已勾选署名下的搜索页链接，未查公众号历史。");
+    return {queue,pages,history,paid,done:false};
   }
   async function run(job,{page,read,signal,wait,update,quota}){
-    const {queue:q,pages,paid}=job;
+    const {queue:q,pages}=job;
     let count=0,failures=0;
     while(q.todo.length||pages.length){
       signal.throwIfAborted();
@@ -203,6 +212,8 @@ const WxLibrary=(()=>{
       update("查询「"+source.name+"」第 "+(source.visited.size+1)+" 页");
       await wait("list");signal.throwIfAborted();
       const part=await page(source,signal);count++;signal.throwIfAborted();
+      const stats=source.stats;
+      stats.pages++;
       source.visited.add(source.next);
       const stamp=JSON.stringify(part.rows.map(r=>[r.title,r.account||"",r.date||"",link(r.url)]));
       if(part.rows.length&&source.last===stamp){
@@ -210,17 +221,24 @@ const WxLibrary=(()=>{
         pages.shift();continue;
       }
       source.last=stamp;
-      if(part.unlinked?.some(row=>normalize(row.account)===source.id))
-        q.notes.push(source.name+" 有署名但缺少可读取的原文链接，可在微信复制文章链接补充。");
+      stats.invalid+=part.invalid||0;
       if(part.invalid)q.notes.push(source.name+" 有 "+part.invalid+" 条缺少可用的公开文章链接。");
       for(const row of part.rows){
-        if(!paid&&normalize(row.account)!==source.id)continue;
-        q.add(row,source.name);
+        stats.listed++;
+        const d=day(row.date);
+        if(d&&(!stats.oldest||d<stats.oldest))stats.oldest=d;
+        if(d&&(!stats.newest||d>stats.newest))stats.newest=d;
+        q.add(row,source.name,source.id);
       }
+      // Pinned posts can be out of order. An old date alone is not an end marker.
+      stats.exhausted=!part.next;
       const repeat=part.next&&source.visited.has(part.next);
       if(repeat)q.notes.push(source.name+" 返回相同分页标记，已停止，可能未读完。");
       if(!part.next||repeat)pages.shift();
-      else source.next=part.next;
+      else{
+        source.next=part.next;
+        pages.push(pages.shift());
+      }
     }
     job.done=true;
   }

@@ -90,6 +90,40 @@ async function fixture(){
     check(restored.doc.options.templateMode==="source","lost source layout");
     const previewMarkup=renderArticle(restored.doc,restored.theme);
     check(previewMarkup.includes("重点词")&&previewMarkup.includes("border-radius"),"lost rendered frame");
+    // Real HTML endpoint adapter and article file round-trip, with stubbed
+    // network responses. Neither remote images nor provider calls are live.
+    const src="https://mmbiz.qpic.cn/test.png",bg="https://mmbiz.qpic.cn/bg.png";
+    const raw=sample.innerHTML+'<section style="background-image:url('+bg+')"><img data-src="'+src+'" style="width:180px;height:100px" onerror="throw Error()"></section><script>window.didExecute=true</script>';
+    const realFetch=window.fetch,seen=[];
+    window.fetch=async (url,options)=>{
+      seen.push(url);
+      check(options.credentials==="omit"&&options.redirect==="error","private request");
+      if(url.endsWith("/articles/html"))return Response.json({data:{account_id:"gh_example",html:raw,title:"活动日记",publish_time:"2026-01-09T16:00:00Z"}});
+      check([src,bg].includes(url),"external request");
+      const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg=="),x=>x.charCodeAt(0));
+      return new Response(bytes,{headers:{"Content-Type":"image/png"}});
+    };
+    const q=WxLibrary.createQueue(WxLibrary.range("2026-01-10","2026-01-10"));
+    try{
+      await WxBrowser.historyArticle("fixture",{url:"https://mp.weixin.qq.com/s/testpost",account:"校园动态",accountId:"gh_example"},q,new AbortController().signal);
+      check(seen.length===3&&seen.includes(bg)&&seen.includes(src),"missing CDN data "+seen.length);
+      const a=q.results[0],file=await ArticleIO.file(a).text();
+      check(a.original.html===raw&&a.original.images.every(i=>i.dataUrl),"HTML or image missing");
+      check(a.layout.capture?.tree&&JSON.stringify(a.layout.capture.tree).includes("circle"),"lost static component");
+      const p=ArticleIO.decode(ArticleIO.parse(file).value);
+      check(p.doc.blocks.some(b=>b.type==="image"&&b.src.startsWith("data:image/png")),"missing embedded image");
+      await ArticleIO.embed(p,new AbortController().signal,()=>{});
+      check(seen.length===3&&!window.didExecute,"active HTML or unnecessary refetch");
+      const packed=ArticleIO.pack(p.doc,p.theme);
+      check(packed.original.html===raw&&packed.blocks.some(b=>b.src===src),"round trip lost archive");
+      const reopened=WxBrowser.reopen(JSON.stringify(WxLibrary.collection({queue:q,pages:[]})));
+      check(reopened.queue.results[0].original.html===raw,"reopened without original");
+      const host=document.createElement("div"),root=WxArchive.build(a.original,host);
+      check(!root.querySelector("script,[onerror]")&&root.querySelector("circle"),"unsafe preview");
+      check(root.querySelector("img").src.startsWith("data:"),"preview refetch");
+      const limited=await WxArchive.capture('<img src="https://outside.invalid/one.jpg"><img src="'+src+'">',new AbortController().signal,false);
+      check(limited.images.length===2&&limited.images.every(i=>i.reason)&&seen.length===3,"image permissions");
+    }finally{window.fetch=realFetch}
     sample.remove();
     const before=doc;
     const url="https://mp.weixin.qq.com/s/fixture123";
@@ -130,6 +164,8 @@ async function fixture(){
         queue.save(article,{...source,style:"段落样式"});
       }
     };
+    check($("wxPaid").checked,"account history should be primary");
+    $("wxPaid").click();
     $("wxOpen").click();$("wxKeyword").value="北京大学";
     const query=WxBrowser.query;
     WxBrowser.query=async()=>{throw Error("未能识别公众号署名")};

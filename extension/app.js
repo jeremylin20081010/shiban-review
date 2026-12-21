@@ -173,7 +173,8 @@ function importProject(data){
   const review={};
   for(const k of ["reviewId","offlineId"])if(typeof d[k]==="string"&&/^[a-f0-9]{32}$/.test(d[k]))review[k]=d[k];
   review.offlineId??=newDraftId();
-  change(restoreDraft({name:String(d.name||"本地工程"),blocks,theme:chosen,options,...review,roleVersion:d.roleVersion,warnings:Array.isArray(d.warnings)?d.warnings.map(String):[]}),themes,true);
+  const original=d.original?WxArchive.validate(d.original):null;
+  change(restoreDraft({...(original?{original}:{}),name:String(d.name||"本地工程"),blocks,theme:chosen,options,...review,roleVersion:d.roleVersion,warnings:Array.isArray(d.warnings)?d.warnings.map(String):[]}),themes,true);
 }
 // Retain only the paragraph type of matching text. Pasting plain text,
 // changing a line, or starting a new draft must not reuse unrelated styles.

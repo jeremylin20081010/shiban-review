@@ -130,7 +130,7 @@ const ArticlePanel=(()=>{
     $("articleTitle").textContent=title;
     $("articleStats").textContent=d.blocks.length+" 项 · "+n+" 张图片 · "+photoGroups(d.blocks).list.length+" 条图注"+(value.layout.capture?.tree?" · 已保存原模板组件":value.layout.capture?" · 仅段落样式":"");
     $("articleExcerpt").textContent=d.blocks.slice(0,9).map(b=>b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text.slice(0,90)).join("\n");
-    $("articleImages").textContent=info;
+    $("articleImages").textContent=[value.original?WxArchive.summary(value.original)+"。原文存档会随稿件 JSON 一起导出。":"",info].filter(Boolean).join("\n");
     $("articleKeepRow").hidden=doc.theme==="auto"&&!Object.keys(doc.options).length;
     $("articleKeep").checked=!$("articleKeepRow").hidden&&!t&&d.theme==="auto"&&!Object.keys(d.options).length;
     $("articleSummary").hidden=false;project=p;selection=value;
@@ -177,6 +177,8 @@ const ArticlePanel=(()=>{
     const id=Number($("articleSource").value);
     clear();raw.value=rich="";
     if(!ext||!id)throw Error("请先在 Chrome 打开秀米或公众号图文。");
+    const isWx=$("articleSource").selectedOptions[0]?.textContent.startsWith("微信 · ");
+    const allow=isWx?await WxBrowser.allowImages():null;
     status.textContent="正在读取正文、图片和模板组件…";
     const tab=await chrome.tabs.get(id);
     if(!xiumi(tab.url)&&!wechat(tab.url))throw Error("页面已变化，请重新打开。");
@@ -191,6 +193,10 @@ const ArticlePanel=(()=>{
     const capture=await WxBrowser.readLayout(id,frame.documentId,signal);
     const header={account:best.author||"",title:best.rows.find(row=>row.role==="title")?.text||""};
     const prepared=WxBrowser.prepare(best,header,capture);
+    if(wechat(tab.url)){
+      const allowed=allow??await chrome.permissions.contains({origins:WxArchive.hosts});
+      prepared.article.original=await WxBrowser.archivePage(id,frame.documentId,signal,allowed);
+    }
     stage(prepared.article);
     status.textContent=prepared.style;
   }));

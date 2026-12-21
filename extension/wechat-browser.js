@@ -101,23 +101,73 @@ function readWxHeader(){
 const WxBrowser=(()=>{
   const W=WxLibrary,provider="https://api.xmedi.cn",vault="wx-history:"+provider;
   const limited=()=>Object.assign(Error("页面需要验证或访问受限，已暂停。请在浏览器正常打开来源页核对后再继续。"),{pause:true});
-  function grant(paid){
-    return chrome.permissions.request({origins:[(paid?provider:"https://www.sogou.com")+"/*"]});
+  function grant(paid,images=false){
+    return chrome.permissions.request({origins:[(paid?provider:"https://www.sogou.com")+"/*",...(images?WxArchive.hosts:[])]});
+  }
+  function allowImages(){
+    return typeof chrome!=="undefined"&&chrome.permissions?.request?chrome.permissions.request({origins:WxArchive.hosts}):false;
   }
   async function serviceKey(input){
     const key=input.trim()||await KeyStore.read(vault);
     if(!key||!/^xm_[a-zA-Z0-9_-]{6,200}$/.test(key))throw Error("请填写极媒的数据密钥。请勿使用模型密钥。");
     return key;
   }
-  async function request(key,params,signal){
-    const accounts=!!params.keyword;
-    const url=provider+"/api/v1/wechat/"+(accounts?"search/accounts":"accounts/posts/list");
+  async function call(key,path,params,signal){
+    const url=provider+"/api/v1/wechat/"+path;
     const res=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
       signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),headers:{"Content-Type":"application/json","X-XMEDI-Key":key},
       body:JSON.stringify(params)});
     if(!res.ok)throw Error("历史数据服务返回 "+res.status+"，请检查授权、余额和访问频率。");
     const body=await res.json();
-    return W.apiPage(body.data,accounts);
+    if(!body?.data)throw Error("极媒没有返回数据，请检查密钥、余额与请求频率。");
+    return body.data;
+  }
+  async function request(key,params,signal){
+    const accounts=!!params.keyword;
+    const data=await call(key,accounts?"search/accounts":"accounts/posts/list",params,signal);
+    return W.apiPage(data,accounts);
+  }
+  // Only history rows are submitted for HTML, never pasted links, browser
+  // cookies, search redirects or the HTML of a page open in another tab.
+  async function historyArticle(key,item,queue,signal){
+    const url=W.link(item.url);
+    if(!url||!/^gh_[A-Za-z0-9_-]+$/.test(item.accountId))throw Error("缺少公众号原始标识或文章链接");
+    const data=await call(key,"articles/html",{url},signal);
+    const header={accountId:data.account_id,account:data.account_name||item.account,
+      title:data.title||item.title,date:data.publish_time,url};
+    const source=queue.inspect(item,header);
+    if(!source)return;
+    if(typeof data.html!=="string"||!data.html.trim())throw Error("服务未返回原文正文");
+    const original=await WxArchive.capture(data.html,signal);
+    const {reading,layout}=await WxArchive.measure(original);
+    const {article,style}=prepare(reading,header,layout);
+    signal.throwIfAborted();
+    saveOriginal(queue,article,source,style,original);
+  }
+  function saveOriginal(queue,article,source,style,original){
+    article.original=original;
+    const missing=original.images.filter(i=>!i.dataUrl).length;
+    if(missing)queue.notes.push(article.title+" · "+missing+" 张图片只保留了地址。");
+    queue.save(article,{...source,style});
+  }
+  async function archivePage(tabId,documentId,signal,allowed){
+    const scope=documentId?{documentIds:[documentId]}:{frameIds:[0]};
+    const [frame]=await runOn(tabId,()=>{
+      if(location.hostname!=="mp.weixin.qq.com")return "";
+      const body=document.getElementById("js_content");
+      if(!body)return "";
+      const copy=body.cloneNode(true);
+      for(const node of copy.querySelectorAll("script,form,input,noscript"))node.remove();
+      for(const el of [copy,...copy.querySelectorAll("*")]){
+        for(const a of [...el.attributes]){
+          if(/^on|^srcdoc$/i.test(a.name))el.removeAttribute(a.name);
+          else if(/[?&](token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=/i.test(a.value))
+            el.setAttribute(a.name,a.value.replace(/([?&](?:token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=)[^&"'\s)]+/gi,"$1"));
+        }
+      }
+      return copy.outerHTML;
+    },[],scope);
+    return WxArchive.capture(frame?.result,signal,allowed);
   }
   // One temporary tab per page. Never reuse or close an existing user tab.
   function articlePage(u){
@@ -327,7 +377,7 @@ const WxBrowser=(()=>{
       return null;
     }finally{signal.throwIfAborted()}
   }
-  async function collect(item,queue,signal){
+  async function collect(item,queue,signal,allowed=true){
     const url=W.resultLink(item.url);
     if(!url)throw Error("链接不受支持");
     return visit(url,false,signal,async(tabId,documentId,header)=>{
@@ -337,7 +387,8 @@ const WxBrowser=(()=>{
       const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
       const capture=await readLayout(tabId,documentId,signal);
       const {article,style}=prepare(read?.result,header,capture);
-      queue.save(article,{...source,style});
+      const original=await archivePage(tabId,documentId,signal,allowed);
+      saveOriginal(queue,article,source,style,original);
     });
   }
   function reopen(raw){
@@ -355,10 +406,10 @@ const WxBrowser=(()=>{
       if(v?.styles&&isColor(v.color))cap={name:String(v.name||"参考模板").slice(0,30),color:v.color,
         styles:safeStyles(v.styles),composition:safeComposition(v.composition),tree:TemplateTree.sanitize(v.tree)};
       const article=ArticleIO.pack(p.doc,cap);
-      job.queue.save(article,{account,date,url,...(temporary?{temporary:true}:{}),style:cap?.tree?"组件与样式":cap?"段落样式":"未提取版式"});
+      job.queue.save(article,{account,date,url,...(/^gh_[A-Za-z0-9_-]+$/.test(a.source.accountId)?{accountId:a.source.accountId}:{}),...(temporary?{temporary:true}:{}),style:cap?.tree?"组件与样式":cap?"段落样式":"未提取版式"});
     }
     job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {query,openSearch,readOpened,readLayout,collect,grant,serviceKey,request,prepare,reopen,vault};
+  return {query,openSearch,readOpened,readLayout,archivePage,historyArticle,allowImages,collect,grant,serviceKey,request,prepare,reopen,vault};
 })();
