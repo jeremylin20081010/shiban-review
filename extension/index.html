@@ -97,6 +97,15 @@
       <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><label><input id="wxWeb" type="checkbox" checked>搜狗微信补充</label></div>
       <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。搜狗只补充公开文章署名，不能证明历史发文齐全。</p>
       <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
+      <details id="wxDesktop">
+        <summary>微信后台搜索 · Windows 实验功能</summary>
+        <p>仅使用已打开的独立「搜一搜」窗口。请将搜索栏留空，切回拾版，保持窗口未最小化。输入上方关键词后点「微信后台搜」。</p>
+        <div class="wxRow"><button id="wxNative" class="outline">微信后台搜</button><button id="wxPing" class="text">检测连接</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
+        <label>拾版扩展 ID<input id="wxExtensionId" readonly spellcheck="false" aria-label="拾版扩展 ID"></label>
+        <p>只查当前公开结果，不读取聊天。窗口正在使用、控件不兼容或无法关闭自动聚焦时会停止。检测连接仅验证助手能否通信。</p>
+        <p id="wxNativeStatus" role="status"></p>
+        <button id="wxPickLinks" class="text" hidden>选中本次原文链接</button>
+      </details>
       <input hidden type="file" id="wxFeedFile" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,text/xml">
       <p id="wxFeedback" role="status"></p>
       <div id="wxRecovery" class="wxRow" hidden>
@@ -312,6 +321,6 @@
 <script src="article.js"></script><script src="design.js"></script><script src="article-io.js"></script>
 <script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="preflight.js"></script><script src="proof-ui.js"></script>
-<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-index.js"></script><script src="wechat-browser.js"></script><script src="wechat-panel.js"></script>
+<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-index.js"></script><script src="wechat-browser.js"></script><script src="wechat-desktop.js"></script><script src="wechat-panel.js"></script>
 <script src="reader.js"></script><script src="versions.js"></script><script src="review.js"></script>
 </body></html>

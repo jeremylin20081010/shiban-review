@@ -9,5 +9,6 @@
   "background": {"service_worker": "launch.js"},
   "permissions": ["scripting", "storage", "clipboardWrite"],
   "host_permissions": ["https://*.xiumi.us/*", "https://mp.weixin.qq.com/*"],
+  "optional_permissions": ["nativeMessaging"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
 }

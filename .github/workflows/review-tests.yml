@@ -9,6 +9,7 @@ on:
       - '*.cjs'
       - 'reader.js'
       - 'sync/**'
+      - 'native/wechat/**'
       - 'test/**'
       - '.github/workflows/review-tests.yml'
 permissions:
@@ -28,3 +29,11 @@ jobs:
       - name: Verify Windows code sync in a temporary directory
         shell: powershell
         run: .\test\sync.ps1
+      - name: Package the optional Windows host
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shiban-WeChat-Windows-x64
+          if-no-files-found: error
+          path: |
+            native/wechat/out/ShibanWechat.exe
+            native/wechat/out/ShibanUIA.dll

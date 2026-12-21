@@ -11,13 +11,14 @@
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
     $("wxRecovery").hidden=!retry||!bad||offline.checked;
   }
-  const lock=["wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
+  const lock=["wxNative","wxPing","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
     $("wxContinue").hidden=!!work||!job||job.done;
-    $("wxWeb").disabled=!!work||offline.checked;
+    $("wxNative").disabled=$("wxWeb").disabled=!!work||offline.checked;
+    $("wxPickLinks").hidden=![...accountMap.values()].some(x=>x.a.rawLink);
     $("wxOverview").hidden=!job?.queue.results.length;
     if(job?.queue.results.length&&!work){
       const o=W.overview(job.queue.results);
@@ -184,8 +185,10 @@
     },true);
   }
   async function start(signal,resume){
-    const accounts=[...accountMap.values()].filter(x=>x.box.checked).map(x=>({...x.a,feed:x.a.feed&&!offline.checked}));
+    const picked=[...accountMap.values()].filter(x=>x.box.checked);
+    const accounts=picked.filter(x=>!x.a.rawLink).map(x=>({...x.a,feed:x.a.feed&&!offline.checked}));
     const manual=W.links($("wxLinks").value);
+    for(const item of picked)if(item.a.rawLink)manual.push(item.a.seeds[0].url);
     if(!resume&&!(accounts.length||manual.length))throw Error("请勾选公众号，或粘贴有效的微信文章链接。");
     if(!resume&&$("wxLinks").value.trim()&&!manual.length)throw Error("未识别到有效微信原文链接。");
     const batch=resume?job:W.batch(W.range($("wxStart").value,$("wxEnd").value),accounts,manual);
@@ -230,6 +233,32 @@
     await W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     refresh(job.queue.results.length?"已处理索引中的可用文章，覆盖情况见报告。":"此范围没有成功读取的原文。请核对来源覆盖日期和失败原因。",!job.queue.results.length);
   }
+  function desktop(searching){
+    action(async signal=>{
+      const status=$("wxNativeStatus");
+      const key=$("wxKeyword").value.trim();
+      status.classList.remove("wxError");
+      status.textContent=searching?"正在检查独立搜索窗口…":"正在检测本机助手…";
+      try{
+        if(searching&&(!key||offline.checked))throw Error("请关闭仅用本机缓存并填写关键词。");
+        const data=await WxDesktop.request(searching?key:"",signal);
+        signal.throwIfAborted();
+        if(!searching){status.textContent="助手已连接，尚未访问微信窗口。";return}
+        const library=await I.all();
+        signal.throwIfAborted();
+        const candidates=WxDesktop.candidates(data,library);
+        resetSearch();displayAccounts(candidates);
+        status.textContent="微信返回 "+data.names.length+" 个账号候选、"+data.links.length+" 条公开原文链接。"+
+          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"仅有名称，能读取的范围取决于同名本机索引。");
+      }catch(e){
+        status.classList.add("wxError");
+        status.textContent=signal.aborted?"已取消。":e.message;
+      }
+    });
+  }
+  on("wxNative",()=>desktop(true));
+  on("wxPing",()=>desktop(false));
+  on("wxPickLinks",()=>{for(const {box,a} of accountMap.values())if(a.rawLink)box.checked=true});
   on("wxLocal",()=>{$("wxKeyword").value="";search(false,"local")});
   on("wxAddFeed",()=>$("wxFeedFile").click());
   $("wxFeedFile").onchange=()=>{
@@ -262,6 +291,7 @@
     if(!$("wxEnd").value){
       $("wxEnd").value=W.chinaDay();$("wxStart").value=W.chinaDay(Date.now()-29*86400000);
     }
+    $("wxExtensionId").value=globalThis.chrome?.runtime?.id||"请从完整 Chrome 插件打开";
     show("wxLibrary");controls();$("wxKeyword").focus();
   });
   offline.onchange=resetSearch;

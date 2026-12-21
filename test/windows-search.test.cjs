@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const fs=require("node:fs"),path=require("node:path"),{execFileSync,spawnSync}=require("node:child_process");
+const fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process");
 const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
   const src=["Host.cs","Search.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
@@ -21,8 +21,58 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   }
   run(process.env.ComSpec,["/d","/c","Build.cmd"]);
   const csc=path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
-  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:out/ShibanUIA.dll","Search.cs","../../test/WindowsSearch.cs"]);
+  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:out/ShibanUIA.dll","Search.cs",path.join(__dirname,"WindowsSearch.cs")]);
   assert.match(run(path.resolve(cwd,"out/PolicyTest.exe"),[]),/passed/);
   const origin=spawnSync(path.resolve(cwd,"out/ShibanWechat.exe"),["https://example.invalid/"],opts);
   assert.equal(origin.status,2);
+});
+
+const W=require("../extension/wechat-library.js");
+const desktopCode=fs.readFileSync(path.join(__dirname,"../extension/wechat-desktop.js"),"utf8");
+const desktop=chrome=>new Function("WxLibrary","chrome",desktopCode+"\nreturn WxDesktop;")(W,chrome);
+test("Chrome asks on demand, sends only the keyword, filters returned links and keeps the date/author check",async()=>{
+  const sent=[];
+  let message,disconnected=false;
+  const chrome={permissions:{request:async options=>{
+    assert.deepEqual(options,{permissions:["nativeMessaging"]});return true;
+  }},runtime:{id:"fixture",connectNative(name){
+    assert.equal(name,"com.shiban.wechat_search");
+    return {
+      onDisconnect:{addListener(){}},onMessage:{addListener(fn){message=fn}},
+      postMessage(msg){sent.push(msg);message({version:1,code:"ok",accounts:["北京大学","其他账号"],links:[
+        "https://mp.weixin.qq.com/s/test-post?pass_ticket=private","https://mp.weixin.qq.com/s/test-post",
+        "https://mp.weixin.qq.com/s?signature=secret","https://other.example/s/test-post"
+      ]})},disconnect(){disconnected=true}
+    };
+  }}};
+  const D=desktop(chrome);
+  assert.equal(sent.length,0);
+  const response=await D.request("北京",new AbortController().signal);
+  assert.deepEqual(sent,[{version:1,command:"search",keyword:"北京"}]);
+  assert.deepEqual(response,{names:["北京大学"],links:["https://mp.weixin.qq.com/s/test-post"]});
+  assert.ok(disconnected);
+  const choices=D.candidates(response,[{name:"北京大学",label:"本地订阅",feed:true,id:"gh_123"}]);
+  assert.equal(choices[0].id,"gh_123");
+  assert.equal(choices[1].rawLink,true);
+  const job=W.batch(W.range("2026-01-01","2026-01-01"),[],response.links);
+  assert.equal(job.queue.todo[0].account,"");
+  assert.equal(job.queue.inspect(job.queue.todo[0],{url:response.links[0],account:"真实署名",date:"2026-01-02"}),null);
+  for(const code of ["closed","occupied","busy","multiple","unsupported","no_submit","empty","focus","changed"])
+    assert.throws(()=>D.parse({version:1,code},"北京"));
+  assert.throws(()=>D.parse({version:1,code:"ok",links:[],accounts:[" unrelated "]},"北京"));
+});
+test("declining, cancelling or losing a native session never invokes a fallback provider",async()=>{
+  let attempts=0,close;
+  const chrome={permissions:{request:async()=>false},runtime:{id:"fixture",connectNative(){
+    attempts++;
+    return {onDisconnect:{addListener(cb){close=cb}},onMessage:{addListener(){}},postMessage(){},disconnect(){}};
+  }}};
+  const D=desktop(chrome),c=new AbortController();
+  await assert.rejects(D.request("测试",c.signal),/未授权/);
+  assert.equal(attempts,0);
+  chrome.permissions.request=async()=>true;
+  const lost=D.request("",c.signal);await new Promise(r=>setImmediate(r));close();
+  await assert.rejects(lost,/无法连接/);
+  const cancelled=D.request("测试",c.signal);await new Promise(r=>setImmediate(r));c.abort();
+  await assert.rejects(cancelled,/停止/);assert.equal(attempts,2);
 });

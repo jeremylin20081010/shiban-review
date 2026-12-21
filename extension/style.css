@@ -242,6 +242,13 @@ dialog.feature{max-height:91dvh;width:min(548px,95vw);overflow:auto;scrollbar-wi
 #wxAccounts label:has(:checked){background:var(--tint);border-radius:6px}
 #wxAccounts span{display:grid;min-width:0;overflow-wrap:anywhere}
 #wxAccounts small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wxDesktop{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+#wxDesktop[open]{background:var(--tint)}
+#wxDesktop .wxRow{margin:8px 0}
+#wxDesktop label{display:block;font-size:12px}
+#wxDesktop #wxExtensionId{font:12px/1.5 Consolas,monospace;width:100%;user-select:all}
+#wxDesktop #wxNativeStatus:not(:empty){font-weight:600;color:#23634b;margin-top:8px}
+#wxDesktop #wxNativeStatus.wxError{color:#953e17}
 #wxLibrary .wxPaper{background:#f5f5fa;border-radius:12px;padding:12px;min-height:220px;height:46dvh;overflow:auto;scrollbar-width:thin}
 #wxLibrary #wxPreview{isolation:isolate;background:white;margin:auto;max-width:390px;overflow-wrap:anywhere;position:relative}
 #wxLibrary #wxPreview p{color:inherit;font-size:inherit;line-height:inherit}
