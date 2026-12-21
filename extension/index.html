@@ -93,17 +93,11 @@
     <div class="wxStack">
       <div class="wxRow"><b>1　找公众号</b><span class="fill"></span><button class="text" id="wxReopen">打开已有合集</button></div>
       <input hidden type="file" id="wxFile" accept=".json">
-      <div id="wxConfig">
-        <label><input type="checkbox" id="wxPaid" checked>按公众号查历史发文 · 极媒（第三方，按次计费）</label>
-        <div id="wxBilling">
-          <input id="wxKey" type="password" autocomplete="off" aria-label="极媒数据密钥" placeholder="填入自己的极媒密钥，成功后在本机加密保存">
-          <p>无需打开微信。搜号 ¥0.15/页，查历史 ¥0.12/页，取原文 ¥0.15/篇。每轮先确认额度。<a href="https://www.xmedi.cn/catalog/wechat" target="_blank" rel="noreferrer">核对现价</a></p>
-          <div class="wxRow"><label>每轮历史页数上限<input type="number" id="wxCap" min="1" max="100" value="5"></label>
-          <label>每轮正文篇数上限<input type="number" id="wxBodyCap" min="1" max="100" value="10"></label></div>
-        </div>
-      </div>
-      <div class="wxRow"><input id="wxKeyword" placeholder="输入账号名或主题，例如高校团委" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜公众号</button></div>
-      <p id="wxHint">按微信搜一搜结果找号，勾选后按账号 ID 查询历史。取消勾选可免费查搜狗已收录的文章。</p>
+      <div class="wxRow"><input id="wxKeyword" placeholder="账号名称或关键词，留空浏览目录" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜公众号</button></div>
+      <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><label><input id="wxWeb" type="checkbox" checked>搜狗微信补充</label></div>
+      <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。搜狗只补充公开文章署名，不能证明历史发文齐全。</p>
+      <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
+      <input hidden type="file" id="wxFeedFile" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,text/xml">
       <p id="wxFeedback" role="status"></p>
       <div id="wxRecovery" class="wxRow" hidden>
         <button class="outline" id="wxOpenPage">打开搜索页</button>
@@ -111,13 +105,13 @@
         <small>在搜狗微信用相同关键词搜文章，看到结果后回来点「读取此页」。</small>
       </div>
       <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
-      <button class="text" id="wxMore" hidden>更多公众号</button>
-      <details><summary>免费读取 · 直接贴微信文章链接</summary>
+      <button class="text" id="wxMore" hidden>下一页公开搜索结果</button>
+      <details><summary>补充微信原文链接</summary>
         <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可和选中账号一起读取"></textarea>
       </details>
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
-      <small>北京时间，包含起止两天。仅采集有权使用的公开图文。</small>
+      <small>北京时间，包含首尾两天。先更新所选订阅，再读取范围内的原文。仅采集有权使用的公开图文。</small>
       <div class="wxRow"><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
@@ -318,6 +312,6 @@
 <script src="article.js"></script><script src="design.js"></script><script src="article-io.js"></script>
 <script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="preflight.js"></script><script src="proof-ui.js"></script>
-<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-browser.js"></script><script src="wechat-panel.js"></script>
+<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-index.js"></script><script src="wechat-browser.js"></script><script src="wechat-panel.js"></script>
 <script src="reader.js"></script><script src="versions.js"></script><script src="review.js"></script>
 </body></html>

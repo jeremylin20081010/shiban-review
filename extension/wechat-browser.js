@@ -99,65 +99,14 @@ function readWxHeader(){
     limited:!ready&&/环境异常|验证后|访问过于频繁|操作频繁|安全验证/.test(document.body.innerText.slice(0,700))};
 }
 const WxBrowser=(()=>{
-  const W=WxLibrary,provider="https://api.xmedi.cn",vault="wx-history:"+provider;
+  const W=WxLibrary;
   const limited=()=>Object.assign(Error("页面需要验证或访问受限，已暂停。请在浏览器正常打开来源页核对后再继续。"),{pause:true});
-  function grant(paid,images=false){
-    return chrome.permissions.request({origins:[(paid?provider:"https://www.sogou.com")+"/*",...(images?WxArchive.hosts:[])]});
+  async function grant(directory=false,search=true){
+    const origins=[...(directory?WxIndex.origins:[]),...(search?["https://www.sogou.com/*"]:[])];
+    return chrome.permissions.request({origins});
   }
-  function allowImages(){
+  async function allowImages(){
     return typeof chrome!=="undefined"&&chrome.permissions?.request?chrome.permissions.request({origins:WxArchive.hosts}):false;
-  }
-  async function serviceKey(input){
-    const key=input.trim()||await KeyStore.read(vault);
-    if(!key||!/^xm_[a-zA-Z0-9_-]{6,200}$/.test(key))throw Error("请填写极媒的数据密钥。请勿使用模型密钥。");
-    return key;
-  }
-  async function call(key,path,params,signal){
-    const url=provider+"/api/v1/wechat/"+path;
-    const res=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
-      signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),headers:{"Content-Type":"application/json","X-XMEDI-Key":key},
-      body:JSON.stringify(params)});
-    if(!res.ok){
-      const reason="极媒服务返回 "+res.status+"，请检查授权、余额和访问频率。";
-      if([401,402,403,429].includes(res.status)||res.status>=500)throw Object.assign(Error(reason),{pause:true});
-      throw Error(reason);
-    }
-    const body=await res.json();
-    if(!body?.data)throw Object.assign(Error("极媒没有返回数据，请检查密钥、余额与请求频率。"),{pause:true});
-    return body.data;
-  }
-  async function request(key,params,signal){
-    const accounts=!!params.keyword;
-    const data=await call(key,accounts?"search/accounts":"accounts/posts/list",params,signal);
-    return W.apiPage(data,accounts);
-  }
-  // Only history rows are submitted for HTML, never pasted links, browser
-  // cookies, search redirects or the HTML of a page open in another tab.
-  async function historyArticle(key,item,queue,signal){
-    const url=W.link(item.url);
-    if(!url||!/^gh_[A-Za-z0-9_-]+$/.test(item.accountId))throw Error("缺少公众号原始标识或文章链接");
-    const data=await call(key,"articles/html",{url},signal);
-    const header={accountId:data.account_id,account:data.account_name||item.account,
-      title:data.title||item.title,date:data.publish_time,url};
-    const source=queue.inspect(item,header);
-    if(!source)return;
-    if(typeof data.html!=="string"||!data.html.trim())throw Error("服务未返回原文正文");
-    const original=await WxArchive.capture(data.html,signal);
-    let prepared;
-    try{
-      const {reading,layout}=await WxArchive.measure(original);
-      prepared=prepare(reading,header,layout);
-    }catch{
-      // Preserve a valid HTML body even if component measurement failed.
-      // Never turn a title, empty response or error field into a fake article.
-      const article=ShibanArticle.fromHtml(original.html,header.title);
-      if(!article.blocks.length)throw Error("未能从原文提取有效图文");
-      article.author=String(header.account).slice(0,128);
-      article.layout={theme:"auto",options:{}};
-      prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
-    }
-    signal.throwIfAborted();
-    saveOriginal(queue,prepared.article,source,prepared.style,original);
   }
   function saveOriginal(queue,article,source,style,original){
     article.original=original;
@@ -401,9 +350,17 @@ const WxBrowser=(()=>{
       if(header.account.length>128||header.title.length>512)throw Error("页面标题或账号名称异常");
       const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
       const capture=await readLayout(tabId,documentId,signal);
-      const {article,style}=prepare(read?.result,header,capture);
       const original=await archivePage(tabId,documentId,signal,allowed);
-      saveOriginal(queue,article,source,style,original);
+      let prepared;
+      try{prepared=prepare(read?.result,header,capture)}
+      catch{
+        const article=ShibanArticle.fromHtml(original.html,header.title);
+        if(!article.blocks.length)throw Error("未能从原文提取有效图文");
+        article.author=source.account;
+        article.layout={theme:"auto",options:{}};
+        prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
+      }
+      saveOriginal(queue,prepared.article,source,prepared.style,original);
     });
   }
   function reopen(raw){
@@ -411,7 +368,7 @@ const WxBrowser=(()=>{
     if(value?.schema!=="shiban.collection"||value.version!==1||!Array.isArray(value.articles)||!value.articles.length)
       throw Error("请选择由「合集 JSON」生成的文件。单篇文章请用「读取推文与 JSON」。");
     const period=value.report?.period;
-    const job=WxLibrary.batch(W.range(period?.start,period?.end),[],[],false);
+    const job=WxLibrary.batch(W.range(period?.start,period?.end),[],[]);
     for(const a of value.articles){
       const url=W.link(a?.source?.url),date=W.day(a?.source?.date),account=String(a?.source?.account||"").slice(0,128);
       const temporary=a?.source?.temporary===true&&a.source.url==="";
@@ -426,5 +383,5 @@ const WxBrowser=(()=>{
     job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {query,openSearch,readOpened,readLayout,archivePage,historyArticle,allowImages,collect,grant,serviceKey,request,prepare,reopen,vault};
+  return {query,openSearch,readOpened,readLayout,archivePage,allowImages,collect,grant,prepare,reopen};
 })();

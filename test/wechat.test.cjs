@@ -7,7 +7,8 @@ const period=W.range("2026-01-01","2026-01-31");
 const a="https://mp.weixin.qq.com/s/articleA",b="https://mp.weixin.qq.com/s/articleB";
 const account="校园动态";
 const post=(url,date="2026-01-30")=>({account,title:"学生交流",url,date});
-const service=({fetch}={})=>new Function("WxLibrary","fetch",browser+"\nreturn WxBrowser;")(W,fetch);
+const indexCode=fs.readFileSync(path.join(__dirname,"../extension/wechat-index.js"),"utf8");
+const I=new Function("WxLibrary",indexCode+"\nreturn WxIndex;")(W);
 const collect=async (row,q)=>{
   const src=q.inspect(row,post(row.url,row.date));
   if(src)q.save({title:row.title,blocks:[{type:"paragraph",text:"你好"}]},src);
@@ -41,41 +42,42 @@ test("supplementary public search never queries an account name as history",asyn
   assert.ok(job.done);
   assert.equal(W.report(job).overview.medianBodyChars,2);
 });
-test("account history ignores search hits and covers multiple posts, days and same-name accounts",async()=>{
+test("free catalogs accept only known channel IDs and never use supplied external targets",()=>{
+  const gh=I.directory(JSON.stringify([{Title:"北京大学图书馆",Id:"gh_library.xml",Links:"https://not-a-feed.invalid/redirect"},
+    {Title:"北京大学",Id:"wxid_10.xml"},{Title:"伪装",Id:"gh_../local.xml"}]),0);
+  assert.equal(gh.length,2);
+  assert.equal(I.match(gh,"北 京 大 学")[0].name,"北京大学");
+  assert.equal(I.feedURL(gh[0].id),"https://raw.githubusercontent.com/osnsyc/Wechat-Scholar/main/channels/gh_library.xml");
+  const id="a".repeat(40),rss=I.directory("[第二个来源](https://wechat2rss.xlab.app/feed/"+id+".xml)",1);
+  assert.equal(I.feedURL(rss[0].id),"https://wechat2rss.xlab.app/feed/"+id+".xml");
+  assert.equal(I.feedURL("rss:../bad"),"");
+  assert.throws(()=>I.directory("[伪造](https://foreign.invalid/feed/"+id+".xml)",1));
+});
+test("merged windows keep older posts and omit temporary search URLs and access parameters",()=>{
+  const old=[post(a+"?pass_ticket=private"),post("https://weixin.sogou.com/link?url=secret")];
+  const rows=I.merge(old,[post(b),{url:a}]);
+  assert.equal(rows.length,2);
+  assert.equal(rows.find(x=>x.url===a).date,"2026-01-30");
+  assert.doesNotMatch(JSON.stringify(rows),/private|ticket|secret|sogou/);
+  const long="https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=";
+  assert.equal(I.merge([post(long+"1&sn=a")],[post(long+"2&sn=b"),post(long+"1&sn=c")]).length,2);
+});
+test("refresh two account windows before date filtering, keep cached rows when a feed fails",async()=>{
   const id="gh_alfa",other="gh_beta",z=a+"Z";
-  const job=W.batch(period,[{id,name:account,seeds:[post(z)]},{id:other,name:account}],[],true);
+  const job=W.batch(period,[{id,name:account,feed:true},{id:other,name:account,feed:true,seeds:[post(b)]}],[]);
   assert.equal(job.queue.todo.length,0);
   const seen=[];
-  const item=(url,idx,publish_time)=>({url,idx,app_msg_id:"123",title:"不含任何搜索词",publish_time});
-  const page=async source=>{
-    seen.push([source.id,source.next]);
-    if(source.id===other)return {rows:[],next:null};
-    if(!source.next)return W.apiPage({items:[item(z,3,"2025-12-30"),item(a,1,"2025-12-31T16:00:00Z")],has_more:true,next_cursor:"second"},false);
-    return W.apiPage({items:[item(b,2,"2026-01-31T15:59:59Z"),item(b+"other",2,"2026-01-11")],has_more:false},false);
-  };
-  await W.run(job,task(page));
-  assert.deepEqual(seen,[[id,""],[other,""],[id,"second"]]);
-  assert.deepEqual(job.queue.results.map(x=>[x.source.accountId,x.source.url]),[[id,a],[id,b]]);
-  assert.equal(job.queue.summary().duplicates,1);
-  assert.ok(W.report(job).history.every(h=>h.exhausted));
+  await W.run(job,task(async source=>{
+    seen.push(source.id);
+    if(source.id===other)throw Error("unavailable");
+    return {rows:[post(z,"2025-12-31"),post(a,"2025-12-31T16:00:00Z")]};
+  }));
+  assert.deepEqual(seen,[id,other]);
+  assert.deepEqual(job.queue.results.map(x=>[x.source.accountId,x.source.url]),[[id,a],[other,b]]);
+  assert.equal(W.report(job).history[0].oldest,"2025-12-31");
   assert.equal(job.queue.summary().outside,1);
+  assert.match(job.queue.notes.join(""),/更新失败/);
   assert.throws(()=>job.queue.inspect({accountId:id},{accountId:other,...post(a)}),/不符/);
-  assert.throws(()=>W.batch(period,[{id:"名字",name:account}],[],true),/ID/);
-});
-test("history body uses a clean URL, rejects other accounts and empty bodies before saving",async()=>{
-  const calls=[];
-  let data={account_id:"gh_other",html:"<p>wrong</p>"};
-  const api=service({fetch:async(url,init)=>{
-    calls.push(url);assert.deepEqual(JSON.parse(init.body),{url:a});
-    assert.equal(init.credentials,"omit");assert.equal(init.redirect,"error");
-    return {ok:true,json:async()=>({data})};
-  }});
-  const q=W.createQueue(period),row={...post(a+"?pass_ticket=private"),accountId:"gh_test"};
-  await assert.rejects(api.historyArticle("test",row,q,new AbortController().signal),/不符/);
-  data={account_id:row.accountId,html:""};
-  await assert.rejects(api.historyArticle("test",row,q,new AbortController().signal),/原文/);
-  assert.deepEqual(calls,Array(2).fill("https://api.xmedi.cn/api/v1/wechat/articles/html"));
-  assert.equal(q.results.length,0);
 });
 test("search reader uses the public byline, ignores sidebar and reports challenges",()=>{
   const reader=new Function("WxLibrary",browser+"\nreturn readWxSearch;")(W);
@@ -130,28 +132,14 @@ test("an article reached through a temporary search URL must expose a public per
   assert.ok(!JSON.stringify(source).includes("temporary"));
 });
 
-test("provider filters non-accounts, uses next_cursor and never exports secrets or redirect targets",async()=>{
-  const params=[];
-  const api=service({fetch:async(url,options)=>{
-    params.push(JSON.parse(options.body));
-    assert.ok(url.startsWith("https://api.xmedi.cn/api/v1/wechat/"));
-    assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");
-    assert.equal(options.headers["X-XMEDI-Key"],"local-key");
-    const more=!params.at(-1).cursor;
-    return {ok:true,json:async()=>({data:{items:[{url:more?a:b,title:"动态",publish_time:"2026-01-01T03:00:00Z"}],
-      has_more:more,next_cursor:more?"private-cursor":""}})};
-  }});
-  const people=W.apiPage({items:[{account_id:"a@finder",name:"频道"},{account_id:"gh_test",name:account}],has_more:false},true);
-  assert.equal(people.rows.length,1);
-  const job=W.batch(period,people.rows,[],true);
-  const options=task((s,signal)=>api.request("local-key",{account_id:s.id,cursor:s.next},signal),{quota:1});
-  await W.run(job,options);assert.equal(job.done,false);
-  assert.equal(W.report(job).unfinishedAccounts.length,1);
-  await W.run(job,options);
-  assert.deepEqual(params.map(x=>x.cursor),["","private-cursor"]);
-  assert.equal(job.done,true);assert.equal(job.queue.results.length,2);
-  assert.doesNotMatch(JSON.stringify(W.collection(job)),/local-key|private-cursor/);
-  assert.throws(()=>W.apiPage({items:[],has_more:true},false));
+test("pausing while refreshing preserves the unprocessed window and avoids duplicate reads",async()=>{
+  const job=W.batch(period,[{id:"gh_a",name:account,feed:true}],[]);
+  const ctl=new AbortController();
+  await assert.rejects(W.run(job,task(async()=>{ctl.abort();return {rows:[post(a)]}},{signal:ctl.signal})));
+  assert.equal(job.pages.length,1);
+  await W.run(job,task(async()=>({rows:[post(a),post(a)]})));
+  assert.equal(job.queue.results.length,1);
+  assert.equal(W.report(job).unfinishedAccounts.length,0);
 });
 test("abort preserves the pending article and failures never silently become successful",async()=>{
   const job=W.batch(period,[],[a,b],false),controller=new AbortController();
@@ -256,9 +244,9 @@ test("new search endpoint, page number and optional host permission agree",async
   assert.equal(u.searchParams.get("tab"),"weixin_vertical");
   assert.equal(u.searchParams.get("page"),"2");
   const chrome={permissions:{request:async opt=>opt.origins}};
-  const B=new Function("WxLibrary","chrome",browser+"\nreturn WxBrowser;")(W,chrome);
+  const B=new Function("WxLibrary","chrome","WxIndex",browser+"\nreturn WxBrowser;")(W,chrome,I);
   assert.deepEqual(await B.grant(false),[u.origin+"/*"]);
-  assert.deepEqual(await B.grant(true),["https://api.xmedi.cn/*"]);
+  assert.deepEqual(await B.grant(true,false),I.origins);
 });
 
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{

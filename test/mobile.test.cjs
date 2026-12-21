@@ -91,7 +91,7 @@ async function fixture(){
     check(restored.doc.options.templateMode==="source","lost source layout");
     const previewMarkup=renderArticle(restored.doc,restored.theme);
     check(previewMarkup.includes("重点词")&&previewMarkup.includes("border-radius"),"lost rendered frame");
-    // Real HTML endpoint adapter and article file round-trip, with stubbed
+    // Real HTML archive and article file round-trip, with stubbed
     // network responses. Neither remote images nor provider calls are live.
     document.body.dataset.fixture="waiting-capture";
     const src="https://mmbiz.qpic.cn/test.png",bg="https://mmbiz.qpic.cn/bg.png";
@@ -100,15 +100,17 @@ async function fixture(){
     window.fetch=async (url,options)=>{
       seen.push(url);
       check(options.credentials==="omit"&&options.redirect==="error","private request");
-      if(url.endsWith("/articles/html"))return Response.json({data:{account_id:"gh_example",html:raw,title:"活动日记",publish_time:"2026-01-09T16:00:00Z"}});
       check([src,bg].includes(url),"external request");
       const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg=="),x=>x.charCodeAt(0));
       return new Response(bytes,{headers:{"Content-Type":"image/png"}});
     };
     const q=WxLibrary.createQueue(WxLibrary.range("2026-01-10","2026-01-10"));
     try{
-      await WxBrowser.historyArticle("fixture",{url:"https://mp.weixin.qq.com/s/testpost",account:"校园动态",accountId:"gh_example"},q,new AbortController().signal);
-      check(seen.length===3&&seen.includes(bg)&&seen.includes(src),"missing CDN data "+seen.length);
+      const original=await WxArchive.capture(raw,new AbortController().signal);
+      const measured=await WxArchive.measure(original);
+      const result=WxBrowser.prepare(measured.reading,{account:"校园动态",title:"活动日记"},measured.layout);
+      q.save({...result.article,original},{account:"校园动态",date:"2026-01-10",url:"https://mp.weixin.qq.com/s/testpost"});
+      check(seen.length===2&&seen.includes(bg)&&seen.includes(src),"missing CDN data "+seen.length);
     document.body.dataset.fixture="waiting-read-file";
       const a=q.results[0],file=await ArticleIO.file(a).text();
       check(a.original.html===raw&&a.original.images.every(i=>i.dataUrl),"HTML or image missing");
@@ -116,7 +118,7 @@ async function fixture(){
       const p=ArticleIO.decode(ArticleIO.parse(file).value);
       check(p.doc.blocks.some(b=>b.type==="image"&&b.src.startsWith("data:image/png")),"missing embedded image");
       await ArticleIO.embed(p,new AbortController().signal,()=>{});
-      check(seen.length===3&&!window.didExecute,"active HTML or unnecessary refetch");
+      check(seen.length===2&&!window.didExecute,"active HTML or unnecessary refetch");
       const packed=ArticleIO.pack(p.doc,p.theme);
       check(packed.original.html===raw&&packed.blocks.some(b=>b.src===src),"round trip lost archive");
       const reopened=WxBrowser.reopen(JSON.stringify(WxLibrary.collection({queue:q,pages:[]})));
@@ -125,7 +127,7 @@ async function fixture(){
       check(!root.querySelector("script,[onerror]")&&root.querySelector("circle"),"unsafe preview");
       check(root.querySelector("img").src.startsWith("data:"),"preview refetch");
       const limited=await WxArchive.capture('<img src="https://outside.invalid/one.jpg"><img src="'+src+'">',new AbortController().signal,false);
-      check(limited.images.length===2&&limited.images.every(i=>i.reason)&&seen.length===3,"image permissions");
+      check(limited.images.length===2&&limited.images.every(i=>i.reason)&&seen.length===2,"image permissions");
     }finally{window.fetch=realFetch}
     document.body.dataset.fixture="waiting-dialog";
     sample.remove();
@@ -133,52 +135,66 @@ async function fixture(){
     const url="https://mp.weixin.qq.com/s/fixture123";
     const account="北京大学";
     const records=[{url,account,title:"活动纪实",date:"2026-01-10"}];
-    // Drive the actual history controls with a saved test key. Cancel,
-    // resume at a body limit, and ensure only one listing request was made.
-    document.body.dataset.fixture="waiting-history";
+    // Refresh two independent free catalogs and retain historical metadata
+    // outside this date range. Verify that re-export works with no network.
+    document.body.dataset.fixture="waiting-index";
+    window.confirm=()=>true;
+    WxBrowser.grant=async()=>true;
+    WxBrowser.allowImages=async()=>true;
     const originalTimer=window.setTimeout;
-    const pathLog=[];
-    let approve=false;
-    window.confirm=()=>approve;
-    KeyStore.has=async()=>true;
-    KeyStore.read=async()=>"xm_fixture_only";
-    WxBrowser.grant=async paid=>paid;
-    const nextUrl=url+"two";
+    const items=[1,2,3].map(i=>"https://mp.weixin.qq.com/s/post00"+i);
+    const xml='<rss version="2.0"><channel><title>校园动态</title>'+items.map((link,i)=>
+      '<item><link>'+link+'</link><title>无关键词文章'+i+'</title><pubDate>'+(i===2?'Wed, 31 Dec 2025 12:00:00 +0800':'Fri, 09 Jan 2026 16:00:00 GMT')+'</pubDate></item>').join("")+
+      '<item><link>https://outside.invalid/x</link></item></channel></rss>';
+    const atom=WxIndex.fileAccount('<feed xmlns="http://www.w3.org/2005/Atom"><title>校园动态</title><entry><title>跨年</title><link href="'+url+'"/><published>2025-12-31T16:00:00Z</published></entry></feed>');
+    check(atom.seeds.length===1&&atom.seeds[0].date==="2026-01-01","Atom dates");
+    check(WxIndex.fileAccount(xml).invalid===1,"external link");
+    const paths=[];
     window.fetch=async (request,options)=>{
-      const path=new URL(request).pathname.split("/wechat/")[1],body=JSON.parse(options.body);
-      pathLog.push(path);
-      if(path==="search/accounts"&&body.keyword===account)return Response.json({data:{
-        items:[{account_id:"gh_example",name:account},{account_id:"channel@finder",name:"视频号"}],has_more:false}});
-      if(path==="accounts/posts/list"&&body.account_id==="gh_example"&&!body.keyword)return Response.json({data:{
-        items:[url,nextUrl,url+"old"].map((v,i)=>({title:"无关键词文章"+i,url:v,publish_time:i===2?"2025-12-31":"2026-01-10"})),has_more:false}});
-      if(path==="articles/html"&&[url,nextUrl].includes(body.url))return Response.json({data:{
-        account_id:"gh_example",title:"无关键词文章",html:"<p>这是账号历史列表中的正文内容。</p>"}});
-      throw Error("unexpected query");
+      paths.push(request);
+      check(options.credentials==="omit"&&options.redirect==="error","index credentials");
+      if(request.endsWith("/channels.json"))return Response.json([{Title:"校园动态",Id:"gh_demo.xml"}]);
+      if(request.endsWith("/all.md"))return new Response("[其他学校](https://wechat2rss.xlab.app/feed/"+"a".repeat(40)+".xml)");
+      if(request.endsWith("/gh_demo.xml"))return new Response(xml);
+      throw Error("unexpected index request");
     };
-    window.setTimeout=(f,ms,...args)=>originalTimer(f,ms===2100?1:ms,...args);
+    const fetched=[];
+    WxBrowser.collect=async(row,queue)=>{
+      fetched.push(row.url);
+      const source=queue.inspect(row,{account:"校园动态",url:row.url,date:row.date});
+      if(source)queue.save({...q.results[0],title:row.title},source);
+    };
+    window.setTimeout=(f,ms,...args)=>originalTimer(f,ms===1250?1:ms,...args);
     const idle=async()=>{
-      for(let i=0;i<50&&$("wxSearch").disabled;i++)await new Promise(resolve=>originalTimer(resolve,20));
+      for(let i=0;i<90&&$("wxSearch").disabled;i++){
+        await WxIndex.all();
+        await new Promise(resolve=>originalTimer(resolve,10));
+      }
       check(!$("wxSearch").disabled,"dialog stayed busy");
     };
     try{
-      $("wxOpen").click();$("wxKeyword").value=account;
+      $("wxOpen").click();$("wxWeb").click();$("wxKeyword").value="校园";
       $("wxSearch").click();await idle();
-      check(!pathLog.length&&$("wxFeedback").textContent.includes("取消"),"charged before confirmation");
-      approve=true;$("wxSearch").click();await idle();
       const hits=$("wxAccounts").querySelectorAll("input");
-      check(hits.length===1,"history search "+$("wxFeedback").textContent);
+      check(hits.length===1,"catalog "+$("wxFeedback").textContent);
       hits[0].click();
-      $("wxStart").value="2026-01-10";$("wxEnd").value="2026-01-10";$("wxBodyCap").value="1";
+      $("wxStart").value="2026-01-10";$("wxEnd").value="2026-01-10";
       $("wxStartJob").click();await idle();
-      check($("wxArticles").options.length===1&&!$("wxContinue").hidden,"limit "+$("wxStatus").textContent);
+      check($("wxArticles").options.length===2&&$("wxContinue").hidden,"batch "+$("wxStatus").textContent);
       check($("wxStatus").textContent.includes("范围外 1"),"date filter");
-      $("wxContinue").click();await idle();
-      check($("wxArticles").options.length===2&&$("wxContinue").hidden,"resume "+$("wxStatus").textContent);
-      check(pathLog.join(",")==="search/accounts,accounts/posts/list,articles/html,articles/html","routes "+pathLog);
+      check(paths.length===3&&fetched.length===2,"request count");
       check(!$("wxView").hidden&&$("wxStats").textContent.includes("HTML"),"missing original switch");
       $("wxView").click();check($("wxStats").textContent.includes("原文静态预览"),"preview toggle");$("wxView").click();
+      document.body.dataset.fixture="waiting-cache";
+      $("wxOffline").click();$("wxLocal").click();await idle();
+      check($("wxAccounts").textContent.includes("3 篇"),"history not persisted");
+      $("wxAccounts").querySelector("input").click();$("wxStartJob").click();await idle();
+      check($("wxStatus").textContent.includes("来自缓存 2")&&paths.length===3&&fetched.length===2,"offline "+$("wxStatus").textContent);
+      $("wxOffline").click();$("wxWeb").click();
+      await WxIndex.clear();
+      check(!(await WxIndex.all()).length&&!(await WxIndex.cached({url:items[0]})),"index cleanup");
     }finally{window.fetch=realFetch;window.setTimeout=originalTimer}
-    WxBrowser.grant=async paid=>{check(!paid,"unexpected paid mode");return true};
+    WxIndex.update=async()=>[];
     // Run the actual isolated parser against inert DOM with real selector shapes.
     const page=document.createElement("template");
     page.innerHTML=`<div class="all-time-y2">以下内容来自微信公众平台</div>
@@ -213,19 +229,18 @@ async function fixture(){
         queue.save(article,{...source,style:"段落样式"});
       }
     };
-    check($("wxPaid").checked,"account history should be primary");
-    $("wxPaid").click();$("wxKeyword").value="北京大学";
+    $("wxKeyword").value="北京大学";
     const query=WxBrowser.query;
     WxBrowser.query=async()=>{throw Error("未能识别公众号署名")};
     $("wxSearch").click();
-    await new Promise(resolve=>setTimeout(resolve,20));
+    await idle();
     check(!$("wxRecovery").hidden&&$("wxFeedback").textContent.includes("署名"),"missing recovery");
     WxBrowser.openSearch=async()=>{};
     WxBrowser.readOpened=WxBrowser.query=query;
     $("wxOpenPage").click();
-    await new Promise(resolve=>setTimeout(resolve,20));
+    await idle();
     $("wxReadPage").click();
-    await new Promise(resolve=>setTimeout(resolve,20));
+    await idle();
     const checkbox=$("wxAccounts").querySelector("input");
     check(checkbox&&$("wxAccounts").querySelectorAll("input").length===3&&$("wxRecovery").hidden,"account selection");
     check(checkbox.parentElement.textContent.startsWith("北京大学活动纪实"),"exact account first");
