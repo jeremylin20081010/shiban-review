@@ -22,7 +22,7 @@ namespace Shiban {
         static bool OwnRegistration(RegistryKey key) {
             using(var entry=key.OpenSubKey(Key))return entry==null||String.Equals(entry.GetValue(null) as string,Manifest,StringComparison.OrdinalIgnoreCase);
         }
-        static void Install(string id,bool remove) {
+        internal static void Install(string id,bool remove) {
             using(var root=Current()){
                 if(!OwnRegistration(root))throw new Exception("存在其他安装路径，未覆盖。");
                 if(remove){

@@ -34,12 +34,31 @@ const WxDesktop=(()=>{
     });
     return {names,links,titles};
   }
+  // Chrome exposes lastError only during the event callback. Translate known
+  // categories here without printing paths, user names or raw native output.
+  function connectionError(message){
+    const reason=String(message||"");
+    if(/context invalidated/i.test(reason))return Error("WX-01 · 此窗口已失效，请关闭拾版窗口，从 Chrome 工具栏重新打开。");
+    if(/not found|could not find/i.test(reason))return Error("WX-02 · Chrome 找不到助手登记或安装文件。请在当前 Windows 账号下用新版助手检查安装，确认使用 Google Chrome。");
+    if(/forbidden|not allowed|access denied/i.test(reason))return Error("WX-03 · Chrome 拒绝当前扩展。请复制下方 ID，在助手中核对绑定。若 ID 一致，请检查浏览器管理策略。");
+    if(/failed to start|could not start/i.test(reason))return Error("WX-04 · Chrome 未能启动助手。请检查安装文件是否齐全，是否被设备策略阻止。");
+    if(/host has exited|host exited|broken pipe/i.test(reason))return Error("WX-05 · 助手在回复前退出。请从新版安装包运行「检查安装」，确认本机通信正常。");
+    if(/communicat|protocol/i.test(reason))return Error("WX-06 · Chrome 与助手通信异常。请更新助手并执行「检查安装」。");
+    if(/permission|nativeMessaging|user gesture/i.test(reason))return Error("WX-07 · 本机通信权限未生效。请重新加载拾版，关闭旧窗口，再点「检测连接」并允许权限。");
+    return Error("WX-08 · 无法连接微信助手。请打开新版助手执行「检查安装」，再重试。");
+  }
   async function request(word,signal){
     if(typeof chrome==="undefined"||!chrome.runtime?.id||!chrome.permissions?.request)
       throw Error("微信助手仅支持 Windows 上的完整 Chrome 扩展。");
     if(word.length>80||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(word))throw Error("请使用 80 字以内的单行关键词。");
     signal.throwIfAborted();
-    if(!await chrome.permissions.request({permissions:["nativeMessaging"]}))throw Error("未授权本机通信，其余来源仍可用。");
+    const permission={permissions:["nativeMessaging"]};
+    let allowed;
+    try{
+      allowed=await chrome.permissions.contains?.(permission)||await chrome.permissions.request(permission);
+    }catch(e){throw connectionError(e?.message||"permission")}
+    if(!allowed)throw Error("WX-07 · 未授权本机通信，其余来源仍可用。");
+    if(typeof chrome.runtime.connectNative!=="function")throw connectionError("nativeMessaging");
     signal.throwIfAborted();
     return new Promise((resolve,reject)=>{
       let port,done=false;
@@ -50,12 +69,12 @@ const WxDesktop=(()=>{
         if(err)reject(err);else resolve(result);
       };
       const cancel=()=>finish(Error("已停止。"));
-      const timer=setTimeout(()=>finish(Error("助手未及时响应，已断开连接。")),17000);
+      const timer=setTimeout(()=>finish(Error("WX-09 · 助手未及时响应，已断开连接。")),17000);
       signal.addEventListener("abort",cancel,{once:true});
-      const unavailable=()=>finish(Error("无法连接微信助手。请核对安装路径、扩展 ID 和 Chrome 权限。"));
+      const unavailable=message=>finish(connectionError(message));
       try{
         port=chrome.runtime.connectNative(host);
-        port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;unavailable()});
+        port.onDisconnect.addListener(()=>unavailable(chrome.runtime.lastError?.message));
         port.onMessage.addListener(reply=>{
           if(done)return;
           try{
@@ -65,7 +84,7 @@ const WxDesktop=(()=>{
           }catch(e){finish(e)}
         });
         port.postMessage(word?{version:1,command:"search",keyword:word,...last}:{version:1,command:"ping"});
-      }catch{unavailable()}
+      }catch(e){unavailable(e?.message)}
     });
   }
   // Link-only results have no trusted byline. Treat them as manual inputs

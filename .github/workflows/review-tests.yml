@@ -25,6 +25,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Get the matching Windows Chrome for Testing for the native messaging check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $driver = Join-Path $env:CHROMEWEBDRIVER 'chromedriver.exe'
+          $version = ((& $driver --version) -split ' ')[1]
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Unexpected driver version' }
+          $zip = Join-Path $env:RUNNER_TEMP 'shiban-chrome.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'shiban-chrome'
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/chrome-for-testing-public/$version/win64/chrome-win64.zip" -OutFile $zip -MaximumRetryCount 2 -TimeoutSec 100
+          Expand-Archive -LiteralPath $zip -DestinationPath $out
+          $browser = Join-Path $out 'chrome-win64\chrome.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $browser
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Google LLC,') { throw 'Chrome signature check failed' }
+          "SHIBAN_TEST_CHROME=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: node --test
       - name: Verify Windows code sync in a temporary directory
         shell: powershell

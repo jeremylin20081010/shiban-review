@@ -29,10 +29,11 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   // Exercise the shipped GUI binary over Chrome's actual length-prefixed pipes.
   const tmp=path.join(process.env.LOCALAPPDATA,"Shiban","WechatSearch");
   assert.ok(!fs.existsSync(tmp));
-  fs.mkdirSync(tmp,{recursive:true});
-  for(const name of ["ShibanWechat.exe","ShibanUIA.dll"])fs.copyFileSync(path.join(cwd,"out",name),path.join(tmp,name));
+  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/InstallTest.exe","/main:InstallerFixture",
+    "/r:out/ShibanUIA.dll","/r:System.Web.Extensions.dll","/r:System.Windows.Forms.dll","/r:System.Drawing.dll",
+    "Host.cs","Search.cs",path.join(__dirname,"WindowsInstall.cs")]);
+  run(path.join(cwd,"out","InstallTest.exe"),["a".repeat(32)]);
   const caller="chrome-extension://"+"a".repeat(32)+"/";
-  fs.writeFileSync(path.join(tmp,"com.shiban.wechat_search.json"),JSON.stringify({allowed_origins:[caller]}));
   const invoke=(command,source=caller)=>{
     const input=Buffer.from(JSON.stringify({version:1,command}));
     const header=Buffer.alloc(4);header.writeUInt32LE(input.length);
@@ -45,6 +46,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,code:"connected"});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
+  run(path.join(cwd,"out","InstallTest.exe"),["remove"]);
 });
 
 const W=require("../extension/wechat-library.js");
@@ -95,4 +97,53 @@ test("declining, cancelling or losing a native session never invokes a fallback 
   await assert.rejects(lost,/无法连接/);
   const cancelled=D.request("测试",c.signal);await new Promise(r=>setImmediate(r));c.abort();
   await assert.rejects(cancelled,/停止/);assert.equal(attempts,2);
+});
+
+test("actual Chrome extension connects only to the registered Windows helper, without opening WeChat",{
+  skip:process.platform!=="win32"||process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted"||!process.env.SHIBAN_TEST_CHROME,
+  timeout:95000
+},async()=>{
+  const drive=require("./chrome-driver.cjs"),crypto=require("node:crypto");
+  const install=id=>{
+    const p=spawnSync(path.join(cwd,"out","InstallTest.exe"),[id],{windowsHide:true,timeout:9000,encoding:"utf8"});
+    assert.equal(p.status,0,p.stderr);
+  };
+  const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,"shiban-nm-"));
+  const ext=path.join(root,"extension");
+  fs.cpSync(path.resolve(__dirname,"../extension"),ext,{recursive:true});
+  const manifest=path.join(ext,"manifest.json"),conf=JSON.parse(fs.readFileSync(manifest,"utf8"));
+  // Test an already-granted nativeMessaging permission in a disposable copy.
+  // A first-run Chrome permission prompt is not automated.
+  assert.deepEqual(conf.optional_permissions,["nativeMessaging"]);
+  conf.permissions.push(...conf.optional_permissions);delete conf.optional_permissions;
+  const pub=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
+  conf.key=pub.toString("base64");
+  const id=crypto.createHash("sha256").update(pub).digest("hex").slice(0,32).replace(/./g,n=>String.fromCharCode(97+parseInt(n,16)));
+  fs.writeFileSync(manifest,JSON.stringify(conf));
+  try{
+    await drive(async({request,session,execute})=>{
+      await request("POST",session+"/url",{url:"chrome-extension://"+id+"/index.html"});
+      assert.equal(await execute("return globalThis.chrome?.runtime?.id"),id);
+      await execute('document.getElementById("wxOpen").click();document.getElementById("wxDesktop").open=true;');
+      const ping=async()=>{
+        await execute('document.getElementById("wxPing").click()');
+        for(let i=0;i<175;i++){
+          await new Promise(r=>setTimeout(r,110));
+          const result=await execute('return document.getElementById("wxPing").disabled?null:document.getElementById("wxNativeStatus").textContent');
+          if(result!==null)return result;
+        }
+        throw Error("Chrome ping timeout");
+      };
+      assert.match(await ping(),/WX-02/);
+      install("b".repeat(32));
+      assert.match(await ping(),/WX-03/);
+      install(id);
+      assert.match(await ping(),/助手已连接/);
+      assert.match(await ping(),/助手已连接/);
+      install("remove");
+      assert.match(await ping(),/WX-02/);
+    },{binary:process.env.SHIBAN_TEST_CHROME,args:["--load-extension="+ext]});
+  }finally{
+    install("remove");
+  }
 });

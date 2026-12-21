@@ -2,46 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {pathToFileURL}=require("node:url");
-// Poll real time so IndexedDB can open and commit before Chrome exits.
-// This driver uses a fresh, disposable profile on the hosted runner.
-async function driveHostedChrome(run){
-    const exe=path.join(process.env.CHROMEWEBDRIVER||"","chromedriver.exe");
-    assert.ok(fs.existsSync(exe),"Hosted ChromeDriver unavailable");
-    const driver=require("node:child_process").spawn(exe,["--port=0"],{windowsHide:true,stdio:["ignore","pipe","pipe"]});
-    let session,request;
-    try{
-      const port=await new Promise((resolve,reject)=>{
-        let output="";
-        const timer=setTimeout(()=>reject(Error("ChromeDriver startup timeout")),12000);
-        const read=bytes=>{
-          output+=bytes;
-          const match=output.match(/successfully on port (\d+)/i);
-          if(match){clearTimeout(timer);resolve(Number(match[1]))}
-        };
-        driver.stdout.on("data",read);driver.stderr.on("data",read);
-        driver.once("error",reject);
-      });
-      request=async(method,route,payload)=>{
-        const rs=await fetch("http://127.0.0.1:"+port+route,{method,redirect:"error",
-          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(15000),
-          body:payload===undefined?undefined:JSON.stringify(payload)});
-        const result=await rs.json();
-        if(!rs.ok)throw Error("WebDriver: "+rs.status);
-        return result.value;
-      };
-      const created=await request("POST","/session",{capabilities:{alwaysMatch:{
-        browserName:"chrome",pageLoadStrategy:"eager",timeouts:{pageLoad:12000},
-        "goog:chromeOptions":{args:["--headless=new","--disable-background-networking","--no-first-run"]}
-      }}});
-      session="/session/"+created.sessionId;
-      const execute=(script,args=[])=>request("POST",session+"/execute/sync",{script,args});
-      await run({request,session,execute});
-    }finally{
-      if(session)await request("DELETE",session).catch(()=>{});
-      driver.kill();
-    }
-}
-
+const driveHostedChrome=require("./chrome-driver.cjs");
 // The hosted Windows runner includes Chrome. Keep ordinary local unit tests
 // independent of a browser installation. No screenshots, accounts or live pages.
 test("Chrome measures nested template widths and refreshes local checks",{
