@@ -181,3 +181,48 @@ test("actual Chrome extension connects only to the registered Windows helper, wi
     install("remove");
   }
 });
+
+test("UI Automation recognizes the blank search form and rejects the toolbar on a local Windows Chrome fixture",{
+  skip:process.platform!=="win32"||process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted"||!process.env.SHIBAN_TEST_CHROME,
+  timeout:70000
+},async()=>{
+  const drive=require("./chrome-driver.cjs");
+  const fixture=path.join(process.env.RUNNER_TEMP,"shiban-uia-test.html");
+  fs.writeFileSync(fixture,'<!doctype html><meta charset="utf-8"><title>Shiban UIA fixture</title>'+
+    '<style>button,input{font:20px sans-serif}main{margin:100px auto;width:560px}nav span{display:inline-block;margin:10px} header{text-align:right}</style>'+
+    '<header><button aria-label="搜索">⌕</button></header><main><h1>搜一搜</h1>'+
+    '<input type="search" placeholder="搜索"><button id="go">搜索</button>'+
+    '<nav>'+["全部","视频号","文章","表情","公众号","小程序","朋友圈"].map(v=>"<span>"+v+"</span>").join("")+'</nav>'+
+    '<div id="discovery">搜索发现</div></main>');
+  await drive(async({pid,request,session,execute})=>{
+    assert.ok(Number.isInteger(pid),"ChromeDriver process ID missing");
+    await request("POST",session+"/url",{url:require("node:url").pathToFileURL(fixture).href});
+    const read=async()=>{
+      await new Promise(r=>setTimeout(r,550));
+      const result=spawnSync(path.join(cwd,"out","PolicyTest.exe"),[String(pid)],
+        {windowsHide:true,encoding:"utf8",timeout:10000});
+      assert.equal(result.status,0,result.stderr||String(result.error));
+      return result.stdout.trim();
+    };
+    assert.equal(await read(),"home-button");
+    await execute('document.getElementById("go").hidden=true');
+    assert.equal(await read(),"home-no-button");
+    await execute('let b=document.getElementById("go");b.hidden=false;b.after(b.cloneNode(true))');
+    assert.equal(await read(),"buttons");
+    await execute('document.querySelector("nav").remove();document.getElementById("discovery").remove()');
+    assert.equal(await read(),"identity");
+    assert.equal(await execute('return document.querySelector("input").value'),"");
+  },{binary:process.env.SHIBAN_TEST_CHROME,args:["--force-renderer-accessibility"]},false);
+});
+test("window check never sends a keyword or executes search, and explains old helpers",async()=>{
+  let message,sent;
+  const D=desktop({permissions:{request:async()=>true},runtime:{id:"fixture",connectNative:()=>({
+    onDisconnect:{addListener(){}},onMessage:{addListener(cb){message=cb}},disconnect(){},
+    postMessage(value){sent=value;message({version:1,code:"home_ready"})}
+  })}});
+  assert.match(await D.inspect(new AbortController().signal),/首页/);
+  assert.deepEqual(sent,{version:1,command:"inspect"});
+  assert.throws(()=>D.parse({version:1,code:"request"},"",true),/WX-19/);
+  for(const code of ["document","documents","identity","field","fields","buttons","no_submit","value","read_only","provider"])
+    assert.throws(()=>D.parse({version:1,code},"",true),/WX-\d+/);
+});

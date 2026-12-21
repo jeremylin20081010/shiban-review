@@ -6,8 +6,23 @@ class Tests {
         try{Search.Permission(current,"北京大学",canSubmit);}catch(Stop ex){Check(ex.Message==code);return;}
         throw new Exception("unsafe input");
     }
+    // Probe only the read-only recognizer inside the hosted test browser.
+    // Never call Run, change a field or activate a control.
+    static void Fixture(int pid){
+        Check(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&
+              Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted");
+        using(var proc=System.Diagnostics.Process.GetProcessById(pid)){
+            Check(proc.ProcessName=="chrome"&&proc.MainWindowTitle.Contains("Shiban UIA fixture"));
+            Search.Initialize();
+            try{
+                var p=Search.Identify(proc.MainWindowHandle,pid);
+                Console.WriteLine((p.discovery?"home":"other")+(p.CanSubmit()?"-button":"-no-button"));
+            }catch(Stop stop){Console.WriteLine(stop.Message);}
+        }
+    }
     [MTAThread]
-    public static void Main(){
+    public static void Main(string[] args){
+        if(args.Length==1){Fixture(Int32.Parse(args[0]));return;}
         // Instantiate the actual COM client; do not enumerate desktop windows.
         Search.Initialize();
         Check(Search.WindowMatches("WeChatAppEx","Chrome_WidgetWin_0","微信"));

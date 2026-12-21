@@ -2,7 +2,7 @@
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 // Poll real time so IndexedDB can open and commit before Chrome exits.
 // This driver uses a fresh, disposable profile on the hosted runner.
-async function driveHostedChrome(run,options={}){
+async function driveHostedChrome(run,options={},headless=true){
     const exe=path.join(process.env.CHROMEWEBDRIVER||"","chromedriver.exe");
     assert.ok(fs.existsSync(exe),"Hosted ChromeDriver unavailable");
     const driver=require("node:child_process").spawn(exe,["--port=0"],{windowsHide:true,stdio:["ignore","pipe","pipe"]});
@@ -29,11 +29,11 @@ async function driveHostedChrome(run,options={}){
       };
       const created=await request("POST","/session",{capabilities:{alwaysMatch:{
         browserName:"chrome",pageLoadStrategy:"eager",timeouts:{pageLoad:12000},
-        "goog:chromeOptions":{...options,args:["--headless=new","--disable-background-networking","--no-first-run",...(options.args||[])]}
+        "goog:chromeOptions":{...options,args:[...(headless?["--headless=new"]:[]),"--disable-background-networking","--no-first-run",...(options.args||[])]}
       }}});
       session="/session/"+created.sessionId;
       const execute=(script,args=[])=>request("POST",session+"/execute/sync",{script,args});
-      await run({request,session,execute});
+      await run({request,session,execute,pid:created.capabilities["goog:processID"]});
     }finally{
       if(session)await request("DELETE",session).catch(()=>{});
       driver.kill();
