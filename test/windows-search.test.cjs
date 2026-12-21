@@ -5,6 +5,14 @@ const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
   const src=["Host.cs","Search.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
   assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
+  // The sole child process belongs to the installer's explicit self-test,
+  // targets only its verified, fixed installation and receives a ping.
+  const verify=src.slice(src.indexOf("internal static void Verify("),src.indexOf("static void Setup("));
+  assert.doesNotMatch(src.replace(verify,""),/ProcessStartInfo|new Process\b|probe\.Start/);
+  assert.match(verify,/new ProcessStartInfo\(Exe,Origin\(id\)/);
+  assert.match(verify,/UseShellExecute=false,CreateNoWindow=true/);
+  assert.match(verify,/command="ping"/);
+  assert.doesNotMatch(verify,/command="search"/);
   assert.match(src,/AutoSetFocus=0/);
   assert.match(src,/GetForegroundWindow\(\)==handle/);
   assert.match(src,/allowed_origins=new\[\]\{Origin\(id\)\}/);
@@ -40,12 +48,19 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
     return spawnSync(path.join(tmp,"ShibanWechat.exe"),[source,"--parent-window=0"],
       {windowsHide:true,input:Buffer.concat([header,input]),timeout:20000});
   };
+  const check=id=>spawnSync(path.join(cwd,"out","InstallTest.exe"),["check-"+id],opts);
+  assert.equal(check("a".repeat(32)).status,0);
+  assert.match(check("b".repeat(32)).stdout,/WX-03/);
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
   assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,code:"connected"});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
+  const dll=path.join(tmp,"ShibanUIA.dll");
+  fs.renameSync(dll,dll+".missing");
+  try{assert.match(check("a".repeat(32)).stdout,/WX-02/)}
+  finally{fs.renameSync(dll+".missing",dll)}
   run(path.join(cwd,"out","InstallTest.exe"),["remove"]);
 });
 
@@ -99,6 +114,25 @@ test("declining, cancelling or losing a native session never invokes a fallback 
   await assert.rejects(cancelled,/停止/);assert.equal(attempts,2);
 });
 
+test("diagnose Chrome native disconnects inside the callback without leaking raw paths",async()=>{
+  for(const [message,code] of [
+    ["Specified native messaging host not found.","WX-02"],
+    ["Access to the specified native messaging host is forbidden.","WX-03"],
+    ["Failed to start native messaging host.","WX-04"],
+    ["Native host has exited.","WX-05"],
+    ["Error when communicating with the native messaging host.","WX-06"],
+    ["Extension context invalidated.","WX-01"],
+    ["Unknown diagnostic","WX-08"]
+  ]){
+    let close;
+    const runtime={id:"fixture",connectNative:()=>({
+      onDisconnect:{addListener(cb){close=cb}},onMessage:{addListener(){}},
+      disconnect(){},postMessage(){runtime.lastError={message:message+" PRIVATE_PATH"};close();delete runtime.lastError}
+    })};
+    const D=desktop({runtime,permissions:{contains:async()=>true,request:async()=>{throw Error("unexpected request")}}});
+    await assert.rejects(D.request("",new AbortController().signal),e=>e.message.includes(code)&&!e.message.includes("PRIVATE_PATH"));
+  }
+});
 test("actual Chrome extension connects only to the registered Windows helper, without opening WeChat",{
   skip:process.platform!=="win32"||process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted"||!process.env.SHIBAN_TEST_CHROME,
   timeout:95000

@@ -5,7 +5,10 @@ class InstallerFixture {
     public static int Main(string[] args){
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||args.Length!=1)return 2;
-        Host.Install(args[0],args[0]=="remove");
+        if(args[0].StartsWith("check-")){
+            try{Host.Verify(args[0].Substring(6));}
+            catch(Exception e){Console.WriteLine(e.Message.Split(' ')[0]);return 1;}
+        }else Host.Install(args[0],args[0]=="remove");
         return 0;
     }
 }
