@@ -29,6 +29,7 @@ const WxIndex=(()=>{
     }else{
       const t=document.createElement("template");t.innerHTML=raw;
       for(const a of t.content.querySelectorAll("a[href]")){
+        if(a.closest("del,s"))continue;
         const m=/^(?:https:\/\/wechat2rss\.xlab\.app)?\/feed\/([a-f0-9]{40})\.xml$/.exec(a.getAttribute("href"));
         if(m)add("rss:"+m[1],a.textContent,"Wechat2RSS");
       }
@@ -151,7 +152,8 @@ const WxIndex=(()=>{
     if(!url)throw Error("订阅地址无效。");
     const {rows,invalid}=readFeed(await fetchText(url,signal));
     signal.throwIfAborted();
-    const combined=merge(a.seeds||[],rows);
+    const existing=await transaction(["accounts"],"readonly",s=>s.get(a.id));
+    const combined=merge(existing?.seeds||a.seeds||[],rows);
     let note=invalid?invalid+" 条没有可用的微信原文链接。":"";
     if(!rows.length)note+="本次订阅没有可用原文，已保留本机历史。";
     try{await save([{...a,seeds:rows}])}catch{note+="本机索引写入失败。"}

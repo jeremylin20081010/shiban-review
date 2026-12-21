@@ -199,22 +199,22 @@ const WxLibrary=(()=>{
     }
     while(q.todo.length){
       signal.throwIfAborted();
-      if(q.todo.length){
-        const item=q.todo[0];
-        update("读取 "+(item.title||"微信原文").slice(0,48));
-        await wait("article");signal.throwIfAborted();
-        try{
-          await read(item,q,signal);
-          failures=0;
-        }catch(e){
-          if(signal.aborted||e.pause)throw e;
-          const reason=e instanceof Error?e.message:"";
-          q.fail(item,/^[\u4e00-\u9fff，。、\s]+$/.test(reason)?reason:"页面读取失败，请打开原文核对");failures++;
-        }
-        q.todo.shift();update("");
-        if(failures>=3&&q.todo.length)throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
-        continue;
+      const item=q.todo[0];
+      update("读取 "+(item.title||"微信原文").slice(0,48));
+      await wait("article");signal.throwIfAborted();
+      try{
+        await read(item,q,signal);
+        failures=0;
+      }catch(e){
+        if(signal.aborted||e.pause)throw e;
+        const reason=e instanceof Error?e.message:"";
+        q.fail(item,/^[\u4e00-\u9fff，。、\s]+$/.test(reason)?reason:"页面读取失败，请打开原文核对");
+        failures++;
       }
+      q.todo.shift();update("");
+      // A missing offline snapshot is expected for older metadata. Keep
+      // scanning for the remaining local articles without prompting for Wi-Fi.
+      if(!job.offline&&failures>=3&&q.todo.length)throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
     }
     job.done=true;
   }

@@ -197,6 +197,12 @@
       job=batch;job.reused=0;job.offline=offline.checked;
       shown=0;$("wxView").hidden=true;select.replaceChildren();$("wxPreview").replaceChildren();$("wxStats").textContent="";
     }
+    const page=async(a,abort)=>{
+      const result=await I.refresh(a,abort);
+      const row=accountMap.get(a.id);
+      if(row)displayAccounts([{...row.a,seeds:result.rows}]);
+      return result;
+    };
     const read=async(item,q,abort)=>{
       const saved=await I.cached(item);
       abort.throwIfAborted();
@@ -221,7 +227,7 @@
       }
     };
     controls();refresh("正在整理索引…");
-    await W.run(job,{page:I.refresh,read,signal,wait:async()=>{},update:refresh});
+    await W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     refresh(job.queue.results.length?"已处理索引中的可用文章，覆盖情况见报告。":"此范围没有成功读取的原文。请核对来源覆盖日期和失败原因。",!job.queue.results.length);
   }
   on("wxLocal",()=>{$("wxKeyword").value="";search(false,"local")});

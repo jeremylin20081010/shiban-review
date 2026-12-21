@@ -158,6 +158,18 @@ test("abort preserves the pending article and failures never silently become suc
   assert.throws(()=>job.queue.inspect({account:"别的号"},post(a)));
   assert.throws(()=>job.queue.inspect({},post(a,"")));
 });
+test("offline export skips uncached metadata without blocking later cached posts",async()=>{
+  const urls=[a+"1",a+"2",a+"3",b];
+  const job=W.batch(period,[],urls);job.offline=true;
+  await W.run(job,task(null,{read:async(row,q)=>{
+    if(row.url!==b)throw Error("本机没有保存此篇正文");
+    await collect({...row,date:"2026-01-10"},q);
+  }}));
+  assert.equal(job.queue.results.length,1);
+  assert.equal(job.queue.errors.length,3);
+  assert.equal(job.queue.results[0].source.url,b);
+  assert.equal(job.done,true);
+});
 test("a manual link without a readable date stays in the failure report",async()=>{
   const job=W.batch(period,[],[a],false);
   await W.run(job,task(null));
