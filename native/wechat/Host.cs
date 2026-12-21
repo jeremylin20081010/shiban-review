@@ -122,7 +122,7 @@ namespace Shiban {
             }catch(Exception ex){state.Text="请退出正在运行的助手，再从原安装包重试。"+ex.Message;}};
             form.Controls.AddRange(new Control[]{intro,id,install,check,remove,state});Application.Run(form);
         }
-        public class Query {public int version;public string command;public string keyword;public string previous;public string target;}
+        public class Query {public int version;public int revision;public string command;public string keyword;public string previous;public string target;}
         static byte[] Bytes(Stream stream,int length){
             if(length<1||length>2048)throw new InvalidDataException();
             var bytes=new byte[length];int offset=0;
@@ -142,13 +142,22 @@ namespace Shiban {
             return manifest.allowed_origins.Length==1&&manifest.allowed_origins[0]==origin;
         }
         public class Registration {public string name;public string path;public string type;public string[] allowed_origins;}
+        static int clientRevision;
+        internal static object Failure(string code,int revision){
+            // Older extensions use a closed list of error codes. Send one
+            // they understand if the current host has more precise detail.
+            if(revision<2&&!Array.Exists(new[]{"request","closed","busy","occupied","multiple","no_submit","focus","changed","empty"},x=>x==code))
+                code="unsupported";
+            return new{version=1,revision=2,code=code};
+        }
         static object Respond(){
             var input=Console.OpenStandardInput();
             int length=BitConverter.ToInt32(Bytes(input,4),0);
             Query q=Json.Deserialize<Query>(Utf8.GetString(Bytes(input,length)));
             if(q==null||q.version!=1)throw new Stop("request");
-            if(q.command=="ping")return new{version=1,code="connected"};
-            if(q.command=="inspect")return new{version=1,code=Search.Inspect()};
+            clientRevision=q.revision;
+            if(q.command=="ping")return new{version=1,revision=2,code="connected"};
+            if(q.command=="inspect")return new{version=1,revision=2,code=Search.Inspect()};
             if(q.command!="search"||String.IsNullOrWhiteSpace(q.keyword)||q.keyword.Length>80||
                 Regex.IsMatch(q.keyword,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new Stop("request");
             return Search.Run(q.keyword.Trim(),q.previous,q.target);
@@ -161,8 +170,8 @@ namespace Shiban {
             object response=null;
             var worker=new Thread(()=>{
                 try{response=Respond();}
-                catch(Stop e){response=new{version=1,code=e.Message};}
-                catch{response=new{version=1,code="provider"};}
+                catch(Stop e){response=Failure(e.Message,clientRevision);}
+                catch{response=Failure("provider",clientRevision);}
             });
             worker.IsBackground=true;worker.SetApartmentState(ApartmentState.MTA);worker.Start();
             if(!worker.Join(14500))return 3;

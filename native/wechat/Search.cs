@@ -103,13 +103,54 @@ namespace Shiban {
             if(!named)return strong&&pairedButton&&String.IsNullOrWhiteSpace(field)&&String.IsNullOrWhiteSpace(hint);
             return categories||dedicatedWindow||dedicatedDoc;
         }
+        // WebView's accessible name is the entire category row on the
+        // home screen, then empty on a results page. Do not match the
+        // browser's omnibox (which is outside the document).
+        internal static string ResultQuery(string title){
+            const string suffix=" - 搜一搜";
+            if(String.IsNullOrEmpty(title)||title.Length>80+suffix.Length||!title.EndsWith(suffix,StringComparison.Ordinal))return "";
+            return title.Substring(0,title.Length-suffix.Length).Trim();
+        }
+        internal static bool SearchResource(string address){
+            Uri url;
+            return Uri.TryCreate(address,UriKind.Absolute,out url)&&url.Scheme=="weixin"&&
+                url.Host=="resourceid"&&url.UserInfo==""&&url.IsDefaultPort&&url.AbsolutePath=="/Search/app.html";
+        }
+        static string DocumentAddress(IUIAutomationElement doc){
+            try{
+                var value=Pattern(doc,ValuePattern) as IUIAutomationValuePattern;
+                if(value!=null&&!String.IsNullOrEmpty(value.CurrentValue))return value.CurrentValue;
+            }catch(COMException){}
+            try{
+                var legacy=Pattern(doc,LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
+                if(legacy!=null)return legacy.CurrentValue??"";
+            }catch(COMException){}
+            return "";
+        }
+        internal static bool EmbeddedField(string docId,string address,string title,string editId,
+                                            string label,string hint,bool strong){
+            if(editId!="weixin-search-input"||docId!="RootWebArea")return false;
+            if(!String.IsNullOrEmpty(address)&&!SearchResource(address))return false;
+            bool home=Dedicated(title),results=ResultQuery(title).Length>0;
+            if(!home&&!results)return false;
+            if(!SearchLabel(hint)&&!SearchLabel(label)&&!SearchResource(address)&&!strong)return false;
+            if(String.IsNullOrWhiteSpace(label)||SearchLabel(label))return true;
+            if(!home||!strong||label.Length>180)return false;
+            var words=Regex.Split(label.Trim(),@"\s+");
+            if(words.Length<4||words.Length>20||!Is(words[0],"全部","综合"))return false;
+            return Is("文章",words)&&Is("公众号",words)&&!Regex.IsMatch(label,@"聊天|消息|联系人|输入网址");
+        }
         internal sealed class Panel {
             internal IntPtr handle;
             internal int pid;
             internal IUIAutomationElement doc,edit,submit;
             internal IUIAutomationValuePattern value;
             internal IUIAutomationInvokePattern invoke;
-            internal bool discovery,hasCategories;
+            internal bool discovery,hasCategories,embedded;
+            internal string resultQuery;
+            internal bool MatchesResults(string keyword){
+                return !discovery&&(embedded?String.Equals(resultQuery,keyword,StringComparison.Ordinal):hasCategories);
+            }
             internal bool CanSubmit(){return !Truth(value.CurrentIsReadOnly)&&invoke!=null;}
             internal string Target(){
                 var key=new StringBuilder().Append(pid).Append(":").Append(handle.ToInt64());
@@ -125,7 +166,8 @@ namespace Shiban {
             internal void Check(bool verifyButton=false){
                 Guard();
                 var next=Identify(handle,pid);
-                if(!Truth(ui.CompareElements(doc,next.doc))||!Truth(ui.CompareElements(edit,next.edit))||
+                if(embedded!=next.embedded||resultQuery!=next.resultQuery||
+                   !Truth(ui.CompareElements(doc,next.doc))||!Truth(ui.CompareElements(edit,next.edit))||
                    (verifyButton&&(!next.CanSubmit()||!Truth(ui.CompareElements(submit,next.submit)))))throw new Stop("changed");
                 if(Truth(edit.CurrentHasKeyboardFocus))throw new Stop("busy");
                 Guard();
@@ -157,7 +199,10 @@ namespace Shiban {
                 if(!dedicatedWindow||docs.Length!=0)throw new Stop("document");
                 doc=root;
             }
-            bool dedicatedDoc=document&&Dedicated(Label(doc));
+            string docTitle=document?Label(doc):"";
+            bool dedicatedDoc=document&&Dedicated(docTitle);
+            string query=ResultQuery(docTitle);
+            bool webRoot=document&&doc.CurrentAutomationId=="RootWebArea"&&(dedicatedDoc||query.Length>0);
             if(document&&!Is(doc.CurrentFrameworkId,"Chrome")&&
                 !(dedicatedWindow&&Is(doc.CurrentFrameworkId,"Win32","Qt","")))throw new Stop("framework");
             // Query exact public navigation names only. Category tabs are
@@ -190,7 +235,7 @@ namespace Shiban {
             }
             bool strong=CategoryRow(accounts,articles,extras.Count,discovery);
             bool categories=strong||(navAccounts&&navArticles);
-            if(!dedicatedWindow&&!dedicatedDoc&&!categories)throw new Stop("identity");
+            if(!dedicatedWindow&&!dedicatedDoc&&!categories&&!webRoot)throw new Stop("identity");
             var edit=SingleVisible(Find(doc,Edit),"fields");
             if(edit==null)throw new Stop("field");
             if(!Available(edit))throw new Stop("field_type");
@@ -207,12 +252,19 @@ namespace Shiban {
                 if(submit!=null)throw new Stop("buttons");
                 submit=button;invoke=candidate;
             }
-            if(!SearchSurface(dedicatedWindow,dedicatedDoc,document,categories,field,hint,role,submit!=null,strong))
-                throw new Stop("field_type");
+            bool embedded=webRoot&&edit.CurrentAutomationId=="weixin-search-input";
+            if(embedded){
+                if(!EmbeddedField(doc.CurrentAutomationId,DocumentAddress(doc),docTitle,edit.CurrentAutomationId,field,hint,strong))
+                    throw new Stop("field_type");
+            }else{
+                if(!dedicatedWindow&&!dedicatedDoc&&!categories)throw new Stop("identity");
+                if(!SearchSurface(dedicatedWindow,dedicatedDoc,document,categories,field,hint,role,submit!=null,strong))
+                    throw new Stop("field_type");
+            }
             var value=Pattern(edit,ValuePattern) as IUIAutomationValuePattern;
             if(value==null)throw new Stop("value");
             return new Panel{handle=hwnd,pid=pid,doc=doc,edit=edit,value=value,discovery=discovery,
-                hasCategories=accounts&&articles,submit=submit,invoke=invoke};
+                embedded=embedded,resultQuery=query,hasCategories=accounts&&articles,submit=submit,invoke=invoke};
         }
         static Panel Select(){
             var windows=new List<IntPtr>();
@@ -248,7 +300,7 @@ namespace Shiban {
             var p=Select();
             if(Truth(p.value.CurrentIsReadOnly))throw new Stop("read_only");
             if(!p.CanSubmit())throw new Stop("no_submit");
-            return p.discovery?"home_ready":"search_ready";
+            return p.discovery?"home_ready":p.embedded&&p.resultQuery.Length>0?"results_ready":"search_ready";
         }
 
         internal static string PublicLink(string text){
@@ -277,6 +329,7 @@ namespace Shiban {
         }
         internal sealed class Results {
             public int version=1;
+            public int revision=2;
             public string code="ok";
             public string target;
             public List<string> titles=new List<string>();
@@ -295,14 +348,7 @@ namespace Shiban {
                 var account=Account(name,word);
                 if(account!=""&&output.accounts.Count<40&&!output.accounts.Contains(account))output.accounts.Add(account);
                 string url=PublicLink(name);
-                if(url==""){
-                    var value=Pattern(item,ValuePattern) as IUIAutomationValuePattern;
-                    if(value!=null)url=PublicLink(value.CurrentValue);
-                }
-                if(url==""){
-                    var legacy=Pattern(item,LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
-                    if(legacy!=null)url=PublicLink(legacy.CurrentValue);
-                }
+                if(url=="")url=PublicLink(DocumentAddress(item));
                 if(url!=""&&output.links.Count<60&&!output.links.Contains(url)){
                     output.links.Add(url);
                     string title=name.Length<=120&&!Regex.IsMatch(name,@"[\p{C}<>]|https?://",RegexOptions.IgnoreCase)?name:"";
@@ -325,7 +371,7 @@ namespace Shiban {
             if(old!=word&&Truth(p.value.CurrentIsReadOnly))throw new Stop("read_only");
             Permission(old,word,p.CanSubmit(),own);
             bool same=word==old;
-            var before=(!same&&!p.discovery)?Read(p,word):new Results();
+            var before=(!same&&!p.discovery&&!p.embedded)?Read(p,word):new Results();
             if(!same){
                 p.Check(true);
                 if(p.value.CurrentValue!=old||p.Target()!=target||!Available(p.submit))throw new Stop("changed");
@@ -353,9 +399,13 @@ namespace Shiban {
                 current.Guard();
                 if(Truth(current.edit.CurrentHasKeyboardFocus))throw new Stop("busy");
                 if(current.value.CurrentValue!=word)throw new Stop("changed");
+                if(p.embedded&&!current.embedded)throw new Stop("changed");
+                // A typed query alone is not a result: wait for the public
+                // document title to follow it. Never collect suggestion cards.
+                if(current.embedded&&!current.MatchesResults(word)){last="";continue;}
                 string nextTarget=current.Target();
                 if(nextTarget!=target||!Truth(ui.CompareElements(p.doc,current.doc))){
-                    if(same||rebound||!current.hasCategories||current.discovery)throw new Stop("changed");
+                    if(same||rebound||!current.MatchesResults(word))throw new Stop("changed");
                     rebound=true;target=nextTarget;last="";
                 }
                 p=current;

@@ -41,6 +41,11 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/InstallTest.exe","/main:InstallerFixture",
     "/r:out/ShibanUIA.dll","/r:System.Web.Extensions.dll","/r:System.Windows.Forms.dll","/r:System.Drawing.dll",
     "Host.cs","Search.cs",path.join(__dirname,"WindowsInstall.cs")]);
+  const [reply,legacy,current]=JSON.parse(run(path.join(cwd,"out","InstallTest.exe"),["sample"]));
+  const parse=desktop({}).parse;
+  assert.deepEqual(parse(reply,"示例"),{names:["示例大学"],links:[],titles:[]});
+  assert.equal(legacy.code,"unsupported");
+  assert.throws(()=>parse(current,"示例"),/WX-27/);
   run(path.join(cwd,"out","InstallTest.exe"),["a".repeat(32)]);
   const caller="chrome-extension://"+"a".repeat(32)+"/";
   const invoke=(command,source=caller)=>{
@@ -55,7 +60,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,code:"connected"});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected"});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
@@ -86,7 +91,7 @@ test("Chrome asks on demand, sends only the keyword, filters returned links and 
   const D=desktop(chrome);
   assert.equal(sent.length,0);
   const response=await D.request("北京",new AbortController().signal);
-  assert.deepEqual(sent,[{version:1,command:"search",keyword:"北京"}]);
+  assert.deepEqual(sent,[{version:1,revision:2,command:"search",keyword:"北京"}]);
   assert.deepEqual(response,{names:["北京大学"],links:["https://mp.weixin.qq.com/s/test-post"],titles:[""]});
   assert.ok(disconnected);
   const choices=D.candidates(response,[{name:"北京大学",label:"本地订阅",feed:true,id:"gh_123"}]);
@@ -221,11 +226,21 @@ test("window check never sends a keyword or executes search, and explains old he
   let message,sent;
   const D=desktop({permissions:{request:async()=>true},runtime:{id:"fixture",connectNative:()=>({
     onDisconnect:{addListener(){}},onMessage:{addListener(cb){message=cb}},disconnect(){},
-    postMessage(value){sent=value;message({version:1,code:"home_ready"})}
+    postMessage(value){sent=value;message({version:1,revision:2,code:"home_ready"})}
   })}});
   assert.match(await D.inspect(new AbortController().signal),/首页/);
-  assert.deepEqual(sent,{version:1,command:"inspect"});
+  assert.deepEqual(sent,{version:1,revision:2,command:"inspect"});
   assert.throws(()=>D.parse({version:1,code:"request"},"",true),/WX-19/);
   for(const code of ["document","documents","identity","field","fields","buttons","no_submit","value","read_only","provider"])
-    assert.throws(()=>D.parse({version:1,code},"",true),/WX-\d+/);
+    assert.throws(()=>D.parse({version:1,revision:2,code},"",true),/WX-\d+/);
+});
+
+test("version skew and result-page responses identify the failing stage",()=>{
+  const D=desktop({});
+  assert.throws(()=>D.parse({version:1,code:"connected"},""),/WX-19/);
+  assert.throws(()=>D.parse({version:1,code:"identity"},"示例"),/WX-19/);
+  assert.throws(()=>D.parse({version:1,revision:2,code:"identity"},"示例"),/WX-24/);
+  assert.throws(()=>D.parse({version:1,revision:2,code:"future"},"示例"),/WX-33/);
+  assert.throws(()=>D.parse({version:1,revision:2,code:"ok",links:[]},"示例"),/WX-34/);
+  assert.match(D.parse({version:1,revision:2,code:"results_ready"},"",true),/结果页/);
 });

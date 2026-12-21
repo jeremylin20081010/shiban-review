@@ -30,16 +30,20 @@ const WxDesktop=(()=>{
     request:"请求不受支持，请检查关键词或更新助手。"
   };
   function parse(reply,word,inspect=false){
-    if(reply?.version!==1)throw Error("助手版本不兼容，请更新 Windows 助手。");
+    if(reply?.version!==1)throw Error("WX-33 · 插件和助手版本不兼容。请同步插件、关闭旧窗口并更新助手。");
+    if(reply.revision!==2&&(!word||["identity","field_type","unsupported","provider","changed"].includes(reply.code)))
+      throw Error("WX-19 · 已连通旧版助手。请用新版安装包点「安装或更新」，再重新打开拾版。");
     if(inspect&&reply.code==="request")throw Error("WX-19 · 此助手不支持窗口检测。请下载新版助手，点「安装或更新」。");
     if(Object.hasOwn(errors,reply.code))throw Error(errors[reply.code]);
     if(inspect){
       if(reply.code==="home_ready")return "已识别搜一搜首页。搜索框和提交按钮可用，未输入关键词。";
+      if(reply.code==="results_ready")return "已识别微信搜索结果页。可输入相同关键词试读，不会重复提交。";
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
-      throw Error("窗口检测回复无效，请更新助手。");
+      throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
     if(!word&&reply.code==="connected")return true;
-    if(!word||reply.code!=="ok"||!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("助手回复无效。");
+    if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
+    if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&
       !/[\p{C}<>]/u.test(x)&&WxLibrary.normalize(x).includes(WxLibrary.normalize(word))))];
     const links=[...new Set(reply.links.slice(0,60).map(WxLibrary.link).filter(Boolean))];
@@ -100,7 +104,8 @@ const WxDesktop=(()=>{
             finish(null,value);
           }catch(e){finish(e)}
         });
-        port.postMessage(inspect?{version:1,command:"inspect"}:word?{version:1,command:"search",keyword:word,...last}:{version:1,command:"ping"});
+        const payload=inspect?{command:"inspect"}:word?{command:"search",keyword:word,...last}:{command:"ping"};
+        port.postMessage({version:1,revision:2,...payload});
       }catch(e){unavailable(e?.message)}
     });
   }

@@ -245,7 +245,7 @@
         if(searching&&(!key||offline.checked))throw Error("请关闭仅用本机缓存并填写关键词。");
         const data=await WxDesktop.request(searching?key:"",signal);
         signal.throwIfAborted();
-        if(!searching){status.textContent="助手已连接，尚未访问微信窗口。";return}
+        if(!searching){status.textContent="助手已连接 · 搜索适配 2。尚未访问微信窗口。";return}
         let library=[],cacheNote="";
         if(data.names.length){
           try{library=await I.all()}
@@ -255,7 +255,7 @@
         const candidates=WxDesktop.candidates(data,library);
         displayAccounts(candidates);
         status.textContent="微信返回 "+data.names.length+" 个账号候选、"+data.links.length+" 条公开原文链接。"+
-          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"仅有名称，能读取的范围取决于同名本机索引。")+cacheNote;
+          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"微信仅提供账号名。可勾选同名索引，若暂无链接，可点「搜公众号」查公开目录或补充原文链接。")+cacheNote;
       }catch(e){
         status.classList.add("wxError");
         status.textContent=signal.aborted?"已取消。":e.message;
