@@ -133,6 +133,51 @@ async function fixture(){
     const url="https://mp.weixin.qq.com/s/fixture123";
     const account="北京大学";
     const records=[{url,account,title:"活动纪实",date:"2026-01-10"}];
+    // Drive the actual history controls with a saved test key. Cancel,
+    // resume at a body limit, and ensure only one listing request was made.
+    document.body.dataset.fixture="waiting-history";
+    const originalTimer=window.setTimeout;
+    const pathLog=[];
+    let approve=false;
+    window.confirm=()=>approve;
+    KeyStore.has=async()=>true;
+    KeyStore.read=async()=>"xm_fixture_only";
+    WxBrowser.grant=async paid=>paid;
+    const nextUrl=url+"two";
+    window.fetch=async (request,options)=>{
+      const path=new URL(request).pathname.split("/wechat/")[1],body=JSON.parse(options.body);
+      pathLog.push(path);
+      if(path==="search/accounts"&&body.keyword===account)return Response.json({data:{
+        items:[{account_id:"gh_example",name:account},{account_id:"channel@finder",name:"视频号"}],has_more:false}});
+      if(path==="accounts/posts/list"&&body.account_id==="gh_example"&&!body.keyword)return Response.json({data:{
+        items:[url,nextUrl,url+"old"].map((v,i)=>({title:"无关键词文章"+i,url:v,publish_time:i===2?"2025-12-31":"2026-01-10"})),has_more:false}});
+      if(path==="articles/html"&&[url,nextUrl].includes(body.url))return Response.json({data:{
+        account_id:"gh_example",title:"无关键词文章",html:"<p>这是账号历史列表中的正文内容。</p>"}});
+      throw Error("unexpected query");
+    };
+    window.setTimeout=(f,ms,...args)=>originalTimer(f,ms===2100?1:ms,...args);
+    const idle=async()=>{
+      for(let i=0;i<50&&$("wxSearch").disabled;i++)await new Promise(resolve=>originalTimer(resolve,20));
+      check(!$("wxSearch").disabled,"dialog stayed busy");
+    };
+    try{
+      $("wxOpen").click();$("wxKeyword").value=account;
+      $("wxSearch").click();await idle();
+      check(!pathLog.length&&$("wxFeedback").textContent.includes("取消"),"charged before confirmation");
+      approve=true;$("wxSearch").click();await idle();
+      const hits=$("wxAccounts").querySelectorAll("input");
+      check(hits.length===1,"history search "+$("wxFeedback").textContent);
+      hits[0].click();
+      $("wxStart").value="2026-01-10";$("wxEnd").value="2026-01-10";$("wxBodyCap").value="1";
+      $("wxStartJob").click();await idle();
+      check($("wxArticles").options.length===1&&!$("wxContinue").hidden,"limit "+$("wxStatus").textContent);
+      check($("wxStatus").textContent.includes("范围外 1"),"date filter");
+      $("wxContinue").click();await idle();
+      check($("wxArticles").options.length===2&&$("wxContinue").hidden,"resume "+$("wxStatus").textContent);
+      check(pathLog.join(",")==="search/accounts,accounts/posts/list,articles/html,articles/html","routes "+pathLog);
+      check(!$("wxView").hidden&&$("wxStats").textContent.includes("HTML"),"missing original switch");
+      $("wxView").click();check($("wxStats").textContent.includes("原文静态预览"),"preview toggle");$("wxView").click();
+    }finally{window.fetch=realFetch;window.setTimeout=originalTimer}
     WxBrowser.grant=async paid=>{check(!paid,"unexpected paid mode");return true};
     // Run the actual isolated parser against inert DOM with real selector shapes.
     const page=document.createElement("template");
@@ -169,8 +214,7 @@ async function fixture(){
       }
     };
     check($("wxPaid").checked,"account history should be primary");
-    $("wxPaid").click();
-    $("wxOpen").click();$("wxKeyword").value="北京大学";
+    $("wxPaid").click();$("wxKeyword").value="北京大学";
     const query=WxBrowser.query;
     WxBrowser.query=async()=>{throw Error("未能识别公众号署名")};
     $("wxSearch").click();

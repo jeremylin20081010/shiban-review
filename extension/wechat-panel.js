@@ -215,6 +215,7 @@
       checkBodyLimit();
       used++;
       await B.historyArticle(key,item,queue,abort);
+      if($("wxKey").value.trim())await remember(key);
     };
     controls();refresh("开始读取已选范围…");
     await W.run(job,{page,read,signal,quota,update:refresh,

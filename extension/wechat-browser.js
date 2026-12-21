@@ -117,9 +117,13 @@ const WxBrowser=(()=>{
     const res=await fetch(url,{method:"POST",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
       signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),headers:{"Content-Type":"application/json","X-XMEDI-Key":key},
       body:JSON.stringify(params)});
-    if(!res.ok)throw Error("历史数据服务返回 "+res.status+"，请检查授权、余额和访问频率。");
+    if(!res.ok){
+      const reason="极媒服务返回 "+res.status+"，请检查授权、余额和访问频率。";
+      if([401,402,403,429].includes(res.status)||res.status>=500)throw Object.assign(Error(reason),{pause:true});
+      throw Error(reason);
+    }
     const body=await res.json();
-    if(!body?.data)throw Error("极媒没有返回数据，请检查密钥、余额与请求频率。");
+    if(!body?.data)throw Object.assign(Error("极媒没有返回数据，请检查密钥、余额与请求频率。"),{pause:true});
     return body.data;
   }
   async function request(key,params,signal){
@@ -139,10 +143,21 @@ const WxBrowser=(()=>{
     if(!source)return;
     if(typeof data.html!=="string"||!data.html.trim())throw Error("服务未返回原文正文");
     const original=await WxArchive.capture(data.html,signal);
-    const {reading,layout}=await WxArchive.measure(original);
-    const {article,style}=prepare(reading,header,layout);
+    let prepared;
+    try{
+      const {reading,layout}=await WxArchive.measure(original);
+      prepared=prepare(reading,header,layout);
+    }catch{
+      // Preserve a valid HTML body even if component measurement failed.
+      // Never turn a title, empty response or error field into a fake article.
+      const article=ShibanArticle.fromHtml(original.html,header.title);
+      if(!article.blocks.length)throw Error("未能从原文提取有效图文");
+      article.author=String(header.account).slice(0,128);
+      article.layout={theme:"auto",options:{}};
+      prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
+    }
     signal.throwIfAborted();
-    saveOriginal(queue,article,source,style,original);
+    saveOriginal(queue,prepared.article,source,prepared.style,original);
   }
   function saveOriginal(queue,article,source,style,original){
     article.original=original;

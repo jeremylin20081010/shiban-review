@@ -204,7 +204,7 @@ const WxLibrary=(()=>{
           q.fail(item,/^[\u4e00-\u9fff，。、\s]+$/.test(reason)?reason:"页面读取失败，请打开原文核对");failures++;
         }
         q.todo.shift();update("");
-        if(failures>=3&&q.todo.length)throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
+        if(failures>=3&&(q.todo.length||pages.length))throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
         continue;
       }
       if(count>=quota)return;
