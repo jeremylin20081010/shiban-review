@@ -75,7 +75,8 @@ namespace Shiban {
             try{return e.GetCurrentPattern(id);}catch(COMException){return null;}
         }
         static bool Foreground(IntPtr handle){
-            return GetForegroundWindow()==handle||GetAncestor(GetForegroundWindow(),3)==handle;
+            var front=GetForegroundWindow();
+            return front==IntPtr.Zero||front==handle||GetAncestor(front,3)==handle;
         }
         static bool SearchLabel(string label){
             return Is((label??"").Trim().TrimEnd('.','…',' '),"搜一搜","微信搜一搜","搜索","搜索公众号","搜索文章","搜尋","Search","WeChat Search",
@@ -93,15 +94,14 @@ namespace Shiban {
                 button[0]-field[0]-field[2]<=Math.Max(field[2]/2,3*field[3]);
         }
         internal static bool SearchSurface(bool dedicatedWindow,bool dedicatedDoc,bool document,bool categories,
-                                           string field,string hint,bool searchRole,bool brandedButton){
+                                           string field,string hint,bool searchRole,bool pairedButton,bool strong=false){
             // The home page may expose categories as plain labels. A generic
             // WeChat title plus a generic textbox is never sufficient.
             if(!String.IsNullOrWhiteSpace(field)&&!SearchLabel(field))return false;
             bool named=SearchLabel(field)||SearchLabel(hint)||searchRole;
             if(!document)return dedicatedWindow&&named;
-            if(categories)return true;
-            if(dedicatedWindow||dedicatedDoc)return named||brandedButton;
-            return brandedButton&&(Dedicated(field)||Dedicated(hint)||searchRole);
+            if(!named)return strong&&pairedButton&&String.IsNullOrWhiteSpace(field)&&String.IsNullOrWhiteSpace(hint);
+            return categories||dedicatedWindow||dedicatedDoc;
         }
         internal sealed class Panel {
             internal IntPtr handle;
@@ -207,10 +207,7 @@ namespace Shiban {
                 if(submit!=null)throw new Stop("buttons");
                 submit=button;invoke=candidate;
             }
-            bool knownField=SearchLabel(field)||SearchLabel(hint)||role;
-            if(!knownField&&!(strong&&submit!=null&&String.IsNullOrWhiteSpace(field)&&String.IsNullOrWhiteSpace(hint)))
-                throw new Stop("field_type");
-            if(!SearchSurface(dedicatedWindow,dedicatedDoc,document,categories,field,hint,role,submit!=null&&Dedicated(Label(submit))))
+            if(!SearchSurface(dedicatedWindow,dedicatedDoc,document,categories,field,hint,role,submit!=null,strong))
                 throw new Stop("field_type");
             var value=Pattern(edit,ValuePattern) as IUIAutomationValuePattern;
             if(value==null)throw new Stop("value");
@@ -236,6 +233,7 @@ namespace Shiban {
                 try{panel=Identify(hwnd,pid);}
                 catch(Stop ex){
                     int rank=(Dedicated(Caption(hwnd))?100:0)+Array.IndexOf(reasons,ex.Message);
+                    if(ex.Message=="buttons"||(rank>=100&&Is(ex.Message,"documents","fields")))throw;
                     if(rank>best){failure=ex.Message;best=rank;}
                     continue;
                 }

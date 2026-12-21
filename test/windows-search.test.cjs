@@ -14,7 +14,8 @@ test("background helper uses a bounded public search scope, no global input or d
   assert.match(verify,/command="ping"/);
   assert.doesNotMatch(verify,/command="search"/);
   assert.match(src,/AutoSetFocus=0/);
-  assert.match(src,/GetForegroundWindow\(\)==handle/);
+  assert.match(src,/front=GetForegroundWindow\(\)/);
+  assert.match(src,/front==IntPtr.Zero\|\|front==handle\|\|GetAncestor\(front,3\)==handle/);
   assert.match(src,/allowed_origins=new\[\]\{Origin\(id\)\}/);
 });
 test("compile and test Windows search host in GitHub's disposable Windows runner",{
@@ -205,7 +206,9 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       return result.stdout.trim();
     };
     assert.equal(await read(),"home-button");
-    await execute('document.getElementById("go").hidden=true');
+    await execute('document.querySelector("input").setAttribute("aria-label","发送消息")');
+    assert.equal(await read(),"field_type");
+    await execute('document.querySelector("input").removeAttribute("aria-label");document.getElementById("go").hidden=true');
     assert.equal(await read(),"home-no-button");
     await execute('let b=document.getElementById("go");b.hidden=false;b.after(b.cloneNode(true))');
     assert.equal(await read(),"buttons");

@@ -43,7 +43,10 @@ class Tests {
         Check(Search.SearchSurface(false,true,true,false,"","搜一搜…",false,false));
         Check(Search.SearchSurface(false,true,true,false,"","",true,false));
         Check(Search.SearchSurface(true,false,false,false,"搜索","",false,false));
-        Check(Search.SearchSurface(false,false,true,true,"","",false,false));
+        Check(!Search.SearchSurface(false,false,true,true,"","",false,false));
+        Check(Search.SearchSurface(false,false,true,true,"","",false,true,true));
+        Check(!Search.SearchSurface(false,false,true,true,"","",false,false,true));
+        Check(!Search.SearchSurface(false,false,true,true,"","发送消息",false,true,true));
         Check(!Search.SearchSurface(false,false,true,false,"搜索","",false,false));
         Check(!Search.SearchSurface(false,false,true,false,"","",true,false));
         Check(!Search.SearchSurface(true,true,true,true,"发送消息","",true,true));
