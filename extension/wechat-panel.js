@@ -303,7 +303,7 @@
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));
   on("wxPause",()=>work?.abort());
-  dlg.addEventListener("close",()=>work?.abort());
+  dlg.addEventListener("close",()=>{work?.abort();WxDesktop.forget()});
   on("wxView",()=>{originalView=!originalView;preview()});
   select.onchange=preview;
   const fileName=()=>{const p=job.queue.summary().period;return "公众号参考-"+p.start+"至"+p.end};

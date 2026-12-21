@@ -25,6 +25,26 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   assert.match(run(path.resolve(cwd,"out/PolicyTest.exe"),[]),/passed/);
   const origin=spawnSync(path.resolve(cwd,"out/ShibanWechat.exe"),["https://example.invalid/"],opts);
   assert.equal(origin.status,2);
+  // This test is restricted to the disposable GitHub-hosted Windows image.
+  // Exercise the shipped GUI binary over Chrome's actual length-prefixed pipes.
+  const tmp=path.join(process.env.LOCALAPPDATA,"Shiban","WechatSearch");
+  assert.ok(!fs.existsSync(tmp));
+  fs.mkdirSync(tmp,{recursive:true});
+  for(const name of ["ShibanWechat.exe","ShibanUIA.dll"])fs.copyFileSync(path.join(cwd,"out",name),path.join(tmp,name));
+  const caller="chrome-extension://"+"a".repeat(32)+"/";
+  fs.writeFileSync(path.join(tmp,"com.shiban.wechat_search.json"),JSON.stringify({allowed_origins:[caller]}));
+  const invoke=(command,source=caller)=>{
+    const input=Buffer.from(JSON.stringify({version:1,command}));
+    const header=Buffer.alloc(4);header.writeUInt32LE(input.length);
+    return spawnSync(path.join(tmp,"ShibanWechat.exe"),[source,"--parent-window=0"],
+      {windowsHide:true,input:Buffer.concat([header,input]),timeout:20000});
+  };
+  const ping=invoke("ping");
+  assert.equal(ping.status,0);
+  assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,code:"connected"});
+  assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
+  assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
 });
 
 const W=require("../extension/wechat-library.js");
@@ -49,7 +69,7 @@ test("Chrome asks on demand, sends only the keyword, filters returned links and 
   assert.equal(sent.length,0);
   const response=await D.request("北京",new AbortController().signal);
   assert.deepEqual(sent,[{version:1,command:"search",keyword:"北京"}]);
-  assert.deepEqual(response,{names:["北京大学"],links:["https://mp.weixin.qq.com/s/test-post"]});
+  assert.deepEqual(response,{names:["北京大学"],links:["https://mp.weixin.qq.com/s/test-post"],titles:[""]});
   assert.ok(disconnected);
   const choices=D.candidates(response,[{name:"北京大学",label:"本地订阅",feed:true,id:"gh_123"}]);
   assert.equal(choices[0].id,"gh_123");

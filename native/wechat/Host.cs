@@ -59,7 +59,7 @@ namespace Shiban {
             }catch(Exception ex){state.Text="请退出正在运行的助手，再从原安装包重试。"+ex.Message;}};
             form.Controls.AddRange(new Control[]{intro,id,install,remove,state});Application.Run(form);
         }
-        public class Query {public int version;public string command;public string keyword;}
+        public class Query {public int version;public string command;public string keyword;public string previous;public string target;}
         static byte[] Bytes(Stream stream,int length){
             if(length<1||length>2048)throw new InvalidDataException();
             var bytes=new byte[length];int offset=0;
@@ -87,7 +87,7 @@ namespace Shiban {
             if(q.command=="ping")return new{version=1,code="connected"};
             if(q.command!="search"||String.IsNullOrWhiteSpace(q.keyword)||q.keyword.Length>80||
                 Regex.IsMatch(q.keyword,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new Stop("request");
-            return Search.Run(q.keyword.Trim());
+            return Search.Run(q.keyword.Trim(),q.previous,q.target);
         }
         [STAThread]
         static int Main(string[] args){

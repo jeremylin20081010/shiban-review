@@ -16,6 +16,7 @@ namespace Shiban {
         delegate bool EnumProc(IntPtr hwnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
@@ -73,9 +74,15 @@ namespace Shiban {
             internal IUIAutomationElement doc,edit,submit;
             internal IUIAutomationValuePattern value;
             internal IUIAutomationInvokePattern invoke;
+            internal string Target(){
+                var key=new StringBuilder().Append(pid).Append(":").Append(handle.ToInt64());
+                foreach(var n in edit.GetRuntimeId())key.Append(":").Append(n);
+                return key.ToString();
+            }
             internal void Check(){
                 int now;
                 if(!Candidate(handle,out now)||now!=pid||GetForegroundWindow()==handle||
+                    GetAncestor(GetForegroundWindow(),3)==handle||
                     Truth(ui.AutoSetFocus)||!Available(edit)||Truth(edit.CurrentHasKeyboardFocus))throw new Stop("busy");
                 var root=ui.ElementFromHandle(handle);
                 var docs=Find(root,Document);
@@ -92,13 +99,18 @@ namespace Shiban {
             if(!Is(doc.CurrentFrameworkId,"Chrome"))return null;
             // Require search-specific navigation markers, not just a generic
             // Chrome window title or a single textbox in a web view.
-            var actions=Find(doc,Button,Tab,Link);
+            // Check only exact public navigation labels before considering a
+            // document. Do not iterate arbitrary button captions in other panes.
+            var labels=ui.CreatePropertyCondition(30005,"公众号");
+            foreach(var label in new[]{"公眾號","官方賬號","Official Accounts","文章","Articles","搜索","搜一搜","搜尋","Search"})
+                labels=ui.CreateOrCondition(labels,ui.CreatePropertyCondition(30005,label));
+            var actions=doc.FindAll(Desc,labels);
             bool accounts=false,articles=false;
             IUIAutomationElement submit=null;
             int submits=0;
             for(int i=0;i<Math.Min(150,actions.Length);i++){
                 var a=actions.GetElement(i);
-                if(!Available(a))continue;
+                if(!Available(a)||(a.CurrentControlType!=Button&&a.CurrentControlType!=Tab&&a.CurrentControlType!=Link))continue;
                 var name=Label(a);
                 if(Is(name,"公众号","公眾號","官方賬號","Official Accounts"))accounts=true;
                 if(Is(name,"文章","Articles"))articles=true;
@@ -164,6 +176,8 @@ namespace Shiban {
         internal sealed class Results {
             public int version=1;
             public string code="ok";
+            public string target;
+            public List<string> titles=new List<string>();
             public List<string> links=new List<string>();
             public List<string> accounts=new List<string>();
             internal string Signature(){return String.Join("|",links)+"\n"+String.Join("|",accounts);}
@@ -187,25 +201,31 @@ namespace Shiban {
                     var legacy=Pattern(item,LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
                     if(legacy!=null)url=PublicLink(legacy.CurrentValue);
                 }
-                if(url!=""&&output.links.Count<60&&!output.links.Contains(url))output.links.Add(url);
+                if(url!=""&&output.links.Count<60&&!output.links.Contains(url)){
+                    output.links.Add(url);
+                    string title=name.Length<=120&&!Regex.IsMatch(name,@"[\p{C}<>]|https?://",RegexOptions.IgnoreCase)?name:"";
+                    output.titles.Add(title);
+                }
             }
             return output;
         }
-        internal static void Permission(string current,string keyword,bool canSubmit){
+        internal static void Permission(string current,string keyword,bool canSubmit,bool own=false){
             if(current==keyword)return;
-            if(!String.IsNullOrEmpty(current))throw new Stop("occupied");
+            if(!String.IsNullOrEmpty(current)&&!own)throw new Stop("occupied");
             if(!canSubmit)throw new Stop("no_submit");
         }
-        internal static Results Run(string word){
+        internal static Results Run(string word,string previous,string previousTarget){
             Initialize();
             var p=Select();
             string old=p.value.CurrentValue;
-            Permission(old,word,p.invoke!=null);
+            string target=p.Target();
+            bool own=target==previousTarget&&old==previous;
+            Permission(old,word,p.invoke!=null,own);
             bool same=word==old;
             var before=Read(p,word);
             if(!same){
                 p.Check();
-                if(!String.IsNullOrEmpty(p.value.CurrentValue)||!Available(p.submit))throw new Stop("changed");
+                if(p.value.CurrentValue!=old||p.Target()!=target||!Available(p.submit))throw new Stop("changed");
                 p.value.SetValue(word);
                 p.Check();
                 if(p.value.CurrentValue!=word||!Available(p.submit)||!Is(Label(p.submit),"搜索","搜一搜","搜尋","Search"))
@@ -219,12 +239,20 @@ namespace Shiban {
                 if(p.value.CurrentValue!=word)throw new Stop("changed");
                 var output=Read(p,word);
                 if(!same){
-                    output.links.RemoveAll(x=>before.links.Contains(x));
+                    for(int i=output.links.Count-1;i>=0;i--)if(before.links.Contains(output.links[i])){
+                        output.links.RemoveAt(i);output.titles.RemoveAt(i);
+                    }
                     output.accounts.RemoveAll(x=>before.accounts.Contains(x));
                 }
                 if(output.links.Count+output.accounts.Count==0){last="";continue;}
                 string key=output.Signature();
-                if(last==key){p.Check();return output;}
+                if(last==key){
+                    p.Check();
+                    if(p.value.CurrentValue!=word||p.Target()!=target)throw new Stop("changed");
+                    // A pre-existing search that only got read is never ours.
+                    output.target=(!same||own)?target:null;
+                    return output;
+                }
                 last=key;
             }
             throw new Stop("empty");
