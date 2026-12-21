@@ -95,6 +95,7 @@
     $("wxStats").textContent=stats.join(" · ");paper.parentElement.scrollTop=0;
   }
   function resetSearch(){
+    $("wxNativeStatus").textContent="";
     query="";next=retry=null;feedback("");$("wxOpenPage").textContent="打开搜索页";accountMap.clear();$("wxAccounts").replaceChildren();controls();
   }
   function displayAccounts(list){
@@ -237,6 +238,7 @@
     action(async signal=>{
       const status=$("wxNativeStatus");
       const key=$("wxKeyword").value.trim();
+      if(searching)resetSearch();
       status.classList.remove("wxError");
       status.textContent=searching?"正在检查独立搜索窗口…":"正在检测本机助手…";
       try{
@@ -244,12 +246,16 @@
         const data=await WxDesktop.request(searching?key:"",signal);
         signal.throwIfAborted();
         if(!searching){status.textContent="助手已连接，尚未访问微信窗口。";return}
-        const library=await I.all();
+        let library=[],cacheNote="";
+        if(data.names.length){
+          try{library=await I.all()}
+          catch{cacheNote=" 本机索引暂不可用，仍可选择本次返回的原文。"}
+        }
         signal.throwIfAborted();
         const candidates=WxDesktop.candidates(data,library);
-        resetSearch();displayAccounts(candidates);
+        displayAccounts(candidates);
         status.textContent="微信返回 "+data.names.length+" 个账号候选、"+data.links.length+" 条公开原文链接。"+
-          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"仅有名称，能读取的范围取决于同名本机索引。");
+          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"仅有名称，能读取的范围取决于同名本机索引。")+cacheNote;
       }catch(e){
         status.classList.add("wxError");
         status.textContent=signal.aborted?"已取消。":e.message;
@@ -296,7 +302,13 @@
   });
   offline.onchange=resetSearch;
   $("wxWeb").onchange=resetSearch;
-  $("wxKeyword").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)search(false)};
+  $("wxKeyword").onkeydown=e=>{
+    if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+    e.preventDefault();
+    if(e.repeat||work)return;
+    if($("wxDesktop").open&&!offline.checked)desktop(true);
+    else search(false);
+  };
   on("wxOpenPage",()=>search(false,"open"));
   on("wxReadPage",()=>search(false,"read"));
   on("wxSearch",()=>search(false));on("wxMore",()=>search(true));

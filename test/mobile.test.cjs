@@ -235,6 +235,49 @@ async function fixture(){
       $("wxAccounts").querySelector("input").click();$("wxStartJob").click();await idle();
       check($("wxStatus").textContent.includes("来自缓存 2")&&paths.length===3&&fetched.length===2,"offline "+$("wxStatus").textContent);
       $("wxOffline").click();$("wxWeb").click();
+      // Use the panel and actual queue in Chrome, with synthetic results only.
+      document.body.dataset.fixture="waiting-native";
+      const ask=WxDesktop.request,webQuery=WxBrowser.query,collect=WxBrowser.collect;
+      const requests=[],inspected=[];
+      let webCalls=0;
+      try{
+        WxBrowser.query=async()=>{webCalls++;throw Error("no fallback")};
+        WxDesktop.request=async word=>{
+          requests.push(word);
+          if(!word)return true;
+          if(word!==account)throw Error("模拟连接失败");
+          return {names:[account],links:[url,url+"B"],titles:["独立搜索原文","范围外原文"]};
+        };
+        WxBrowser.collect=async(row,queue)=>{
+          inspected.push({url:row.url,account:row.account});
+          const source=queue.inspect(row,{account:"原文署名",url:row.url,date:row.url===url?"2026-01-10":"2026-01-09"});
+          if(source)queue.save({...q.results[0],title:"独立搜索原文"},source);
+        };
+        $("wxDesktop").open=true;
+        $("wxPing").click();await idle();
+        check($("wxNativeStatus").textContent.includes("已连接")&&requests.length===1&&!requests[0],"native ping");
+        $("wxKeyword").value=account;
+        $("wxKeyword").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true}));
+        check(requests.length===1,"IME confirm searched");
+        $("wxKeyword").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+        await idle();
+        const rows=$("wxAccounts").querySelectorAll("input");
+        check(requests[1]===account&&rows.length===3&&rows[0].disabled&&
+          !$("wxPickLinks").hidden&&$("wxAccounts").textContent.includes("独立搜索原文"),"native candidates "+$("wxNativeStatus").textContent);
+        $("wxPickLinks").click();
+        check(!rows[0].checked&&rows[1].checked&&rows[2].checked,"native selection");
+        $("wxStartJob").click();await idle();
+        check(inspected.length===2&&inspected.every(x=>!x.account)&&$("wxStatus").textContent.includes("范围外 1")&&
+          $("wxArticles").options.length===1&&$("wxArticles").textContent.includes("原文署名")&&!$("wxJson").disabled,
+          "native byline and date "+$("wxStatus").textContent);
+        $("wxKeyword").value="失败";
+        $("wxNative").click();await idle();
+        check(requests.length===3&&webCalls===0&&paths.length===3&&$("wxNativeStatus").textContent.includes("模拟连接失败")&&
+          $("wxPickLinks").hidden&&!$("wxAccounts").childElementCount&&$("wxArticles").options.length===1,
+          "native failure left stale choices or contacted another source");
+      }finally{
+        WxDesktop.request=ask;WxBrowser.query=webQuery;WxBrowser.collect=collect;$("wxDesktop").open=false;
+      }
       await WxIndex.clear();
       check(!(await WxIndex.all()).length&&!(await WxIndex.cached({url:items[0]})),"index cleanup");
     }finally{window.fetch=realFetch;window.setTimeout=originalTimer}

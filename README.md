@@ -37,6 +37,8 @@
 
 [下载 v1.15.0 源码包（main）](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)，完整解压后加载 `extension/`。已发布的 [v1.14.0](https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.14.0) 包含自动复检和四档手机预览，尚无公众号参考库。
 
+**微信后台搜索（Windows x64 实验功能）**　在「公众号参考库」展开「微信后台搜索」，按[安装说明](native/wechat/README.md)绑定本机助手。需要已登录的电脑版微信及独立「搜一搜」窗口。点击「微信后台搜」只尝试读取当前公开结果，控件不兼容时会停止。支持选中原文链接后按日期读取、导入和导出。微信客户端版本会影响可用性。
+
 **免费多来源索引**　打开「公众号参考库」。无需数据密钥，也无需登录个人微信或公众号后台。索引和正文缓存在当前 Chrome 配置中，独立于稿件、模板和模型设置。
 
 1. 输入账号名，点「搜公众号」。留空可浏览免费目录。拾版从 [Wechat-Scholar](https://github.com/osnsyc/Wechat-Scholar) 和 [Wechat2RSS](https://wechat2rss.xlab.app/list/all/) 获取公开订阅目录，在本机匹配关键词。首次搜索请允许访问所选来源。勾选「搜狗微信补充」后，非空关键词也会发送到搜狗并按公开文章署名补充结果。
