@@ -65,6 +65,10 @@ class Tests {
         Check(Search.CardTitle("私信")=="");
         Check(Search.CardTitle("已关注 阅读 100")=="");
         Check(Search.CardTitle("展开合集")=="");
+        Check(Search.NextScroll(0,20,false)==20);
+        Check(Search.NextScroll(95,20,false)==100);
+        Check(Search.NextScroll(95,20,true)==0);
+        try{Search.NextScroll(1,0,false);Check(false);}catch(Stop e){Check(e.Message=="history_scroll");}
         const string profile="weixin://resourceid/SubscriptionProfile/profile.html?userName=gh_example";
         Check(Search.ProfileKey(profile).Length==64);
         Check(Search.ProfileKey(profile)==Search.ProfileKey(profile+"&from=other"));
@@ -132,7 +136,7 @@ class Tests {
 
 namespace Shiban {
     static partial class Search {
-        // Test-only, read-only. The production entry point still requires a
+        // Test-only, synthetic Chrome document. The production entry point still requires a
         // verified inactive WeChat window and a bound public profile URL.
         internal static void CheckProfileFixture(IntPtr handle){
             var doc=SingleVisible(Find(ui.ElementFromHandle(handle),Document),"documents");
@@ -146,6 +150,10 @@ namespace Shiban {
             if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible fixture");
             var profile=new Profile{account="Campus",scope=new string('A',64)};
             ReadCards(profile,Find(doc,TextType,Button,Tab),new DateTime(2026,12,21));
+            var list=ListScroll(doc,profile.cards);
+            if(list==null)throw new Exception("no common list provider");
+            var front=GetForegroundWindow();
+            MoveList(list,50,()=>{if(GetForegroundWindow()!=front)throw new Exception("focus changed");});
             var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(profile.Page());
             Console.OutputEncoding=new System.Text.UTF8Encoding(false);
             Console.WriteLine(json);

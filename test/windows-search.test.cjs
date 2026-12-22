@@ -4,12 +4,15 @@ const fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:
 const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
   const src=["Host.cs","Search.cs","History.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
-  assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
+  assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|SetActiveWindow|BringWindowToTop|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
   // The installer writes its own NativeMessagingHosts registry value once.
-  // Disallow all UIA writes, including another SetValue anywhere else.
+  // The only UIA write is one guarded list scroll.
   const registration='entry.SetValue("",Manifest,RegistryValueKind.String);';
   assert.equal(src.split(registration).length,2);
-  assert.doesNotMatch(src.replace(registration,""),/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
+  const scroll="list.SetScrollPercent(-1,target);";
+  assert.equal(src.split(scroll).length,2);
+  assert.match(src,/verify\(\);\s*list\.SetScrollPercent\(-1,target\);\s*verify\(\);/);
+  assert.doesNotMatch(src.replace(registration,"").replace(scroll,""),/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
   // The sole child process belongs to the installer's explicit self-test,
   // targets only its verified, fixed installation and receives a ping.
   const verify=src.slice(src.indexOf("internal static void Verify("),src.indexOf("static void Setup("));
@@ -65,9 +68,9 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1,paging:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
-  for(const command of ["unknown","history","search"])assert.equal(JSON.parse(invoke(command).stdout.subarray(4)).code,"request");
+  for(const command of ["unknown","history","search","profile_scroll"])assert.equal(JSON.parse(invoke(command).stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
   fs.renameSync(dll,dll+".missing");
   try{assert.match(check("a".repeat(32)).stdout,/WX-02/)}
@@ -232,10 +235,13 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       '<button>12月来信，节日将至 阅读 3.0万 赞 5</button><button>校园简报 阅读 21 赞 1</button>'+
       '<div>昨天</div><button>往期通讯 阅读 88</button><button>同名 阅读 1</button><button>同名 阅读 2</button>'+
       '<button>发消息</button><div>没有更多了</div>';
-    await execute('document.title="Shiban UIA fixture profile cards";document.body.innerHTML='+JSON.stringify(profile));
+    await execute('document.title="Shiban UIA fixture profile cards";document.body.innerHTML='+JSON.stringify('<input id="unchanged" value="typing"><div role="region" aria-label="public list" style="overflow-y:scroll;height:120px">'+profile+'<div style="height:1400px"></div></div>')+';document.getElementById("unchanged").focus()');
     const snapshot=JSON.parse(await read());
     assert.equal(snapshot.code,"history_page");
     assert.equal(snapshot.end,true);
+    assert.equal(snapshot.paging,1);
+    assert.match(snapshot.cursor,/^[A-F0-9]{64}$/);
+    assert.equal(await execute('return document.activeElement.id==="unchanged"&&document.querySelector("[role=region]").scrollTop>0'),true);
     assert.equal(snapshot.skipped,3);
     assert.deepEqual(snapshot.cards.map(x=>[x.title,x.date]),[
       ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"]
@@ -285,6 +291,9 @@ test("native profile reader checks capability and sends only the selected public
   reply={version:1,revision:2,code:"history_open"};
   assert.equal(await D.history({...choice,unrelated:"private"},signal),reply);
   assert.deepEqual(sent[1],{version:1,revision:2,command:"profile_snapshot",account:choice.account,scope:choice.scope});
+  const cursor="C".repeat(64);
+  await D.history({...choice,direction:"older",cursor,unrelated:"private"},signal);
+  assert.deepEqual(sent[2],{version:1,revision:2,command:"profile_scroll",account:choice.account,scope:choice.scope,cursor,direction:"older"});
   reply={version:1,revision:2,code:"request"};
   await assert.rejects(D.history(choice,signal),/WX-40/);
   reply.code="history_scroll";

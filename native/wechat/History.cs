@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Text.RegularExpressions;
 using ShibanUIA;
 
@@ -66,17 +67,22 @@ namespace Shiban {
             internal List<Entry> cards=new List<Entry>();
             internal int ambiguous,unparsed;
             internal bool end;
+            internal string Cursor(){
+                var state=new StringBuilder(scope);
+                foreach(var entry in cards)state.Append('|').Append(entry.key).Append(entry.duplicate?"!":"");
+                return HashId(state.ToString());
+            }
             internal void Check(){
                 window.Guard();
                 var now=CurrentDoc(window);
                 if(!Truth(ui.CompareElements(now,window.doc))||Scope(window,now)!=scope||Label(now)!=account)throw new Stop("history_changed");
                 window.Guard();
             }
-            internal object Page(){
+            internal object Page(bool moved=false){
                 var safe=cards.FindAll(c=>!c.duplicate);
                 if(safe.Count==0&&!end)throw new Stop("history_cards");
                 return new{version=1,revision=2,code="history_page",scope=scope,account=account,cards=safe,
-                    skipped=ambiguous+unparsed,end=end};
+                    skipped=ambiguous+unparsed,end=end,paging=1,cursor=Cursor(),moved=moved};
             }
         }
         static IUIAutomationElement CurrentDoc(Panel p){
@@ -178,13 +184,88 @@ namespace Shiban {
                 Label(byline)!=name)throw new Stop("history_changed");
             return new{version=1,revision=2,code="history_open",account=name,title=headline,url=url};
         }
-        internal static object History(string account,string scope){
+        // The only mutating operation available to the host is changing
+        // the vertical scroll position of an already verified profile list.
+        // Find a shared ancestor of the cards, stopping at the web document.
+        static IUIAutomationScrollPattern ListScroll(IUIAutomationElement doc,List<Entry> rows){
+            if(rows.Count==0)return null;
+            var ancestors=new List<IUIAutomationElement>();
+            var walker=ui.RawViewWalker;
+            var node=rows[0].control;
+            bool inside=false;
+            for(int i=0;i<32&&node!=null;i++){
+                ancestors.Add(node);
+                if(Truth(ui.CompareElements(node,doc))){inside=true;break;}
+                node=walker.GetParentElement(node);
+            }
+            if(!inside)return null;
+            node=rows[rows.Count-1].control;
+            for(int i=0;i<32&&node!=null;i++){
+                foreach(var ancestor in ancestors){
+                    if(!Truth(ui.CompareElements(node,ancestor)))continue;
+                    var scroll=Pattern(node,10004) as IUIAutomationScrollPattern;
+                    if(scroll!=null&&Truth(scroll.CurrentVerticallyScrollable))return scroll;
+                    break;
+                }
+                if(Truth(ui.CompareElements(node,doc)))break;
+                node=walker.GetParentElement(node);
+            }
+            return null;
+        }
+        internal static double NextScroll(double current,double view,bool top){
+            if(!(current>=0&&current<=100))throw new Stop("history_scroll");
+            if(top)return 0;
+            if(!(view>0&&view<100))throw new Stop("history_scroll");
+            // Keep overlap even for virtualized lists.
+            return Math.Min(100,current+80*view/(100-view));
+        }
+        static void MoveList(IUIAutomationScrollPattern list,double target,Action verify){
+            if(list==null||!(target>=0&&target<=100)||Truth(ui.AutoSetFocus))throw new Stop("history_scroll");
+            verify();
+            list.SetScrollPercent(-1,target);
+            verify();
+        }
+        static object PageStep(Profile page,string cursor,string direction){
+            page.Check();
+            bool top=direction=="top";
+            // A page may have appended rows between commands. Return those
+            // first, without acting on a stale cursor.
+            if(page.Cursor()!=cursor||(!top&&page.end))return page.Page();
+            var list=ListScroll(page.window.doc,page.cards);
+            if(list==null)throw new Stop("history_scroll");
+            double before=list.CurrentVerticalScrollPercent;
+            double target=NextScroll(before,list.CurrentVerticalViewSize,top);
+            if(top&&before<0.01)return page.Page();
+            if(Math.Abs(target-before)>0.00001){
+                try{MoveList(list,target,page.Check);}
+                catch(COMException){throw new Stop("history_scroll");}
+            }
+            // The list may scroll synchronously but append articles later.
+            for(int i=0;i<9;i++){
+                Thread.Sleep(i==0?250:370);
+                page.Check();
+                var fresh=Scan(Bound(page.window,page.account,page.scope));
+                var changed=fresh.Cursor()!=cursor;
+                double now;
+                try{now=list.CurrentVerticalScrollPercent;}
+                catch(COMException){if(changed)return fresh.Page(true);throw new Stop("history_scroll");}
+                if(top&&now>=0&&now<0.1)return fresh.Page(true);
+                if(!top&&(changed||fresh.end))return fresh.Page(true);
+                if(!top&&now>before+0.00001&&now<99.99)return fresh.Page(true);
+            }
+            throw new Stop("history_stalled");
+        }
+        internal static object History(string account,string scope,string direction=null,string cursor=null){
             if((account??"").Length>128||(!String.IsNullOrEmpty(scope)&&
                 !Regex.IsMatch(scope,@"\A[A-F0-9]{64}\z")))throw new Stop("request");
+            bool advance=direction!=null;
+            if(advance&&(!Is(direction,"top","older")||String.IsNullOrEmpty(account)||
+                String.IsNullOrEmpty(scope)||!Regex.IsMatch(cursor??"", @"\A[A-F0-9]{64}\z")))throw new Stop("request");
             Initialize();
             var windows=new List<IntPtr>();
             EnumWindows((h,d)=>{int pid;try{if(Candidate(h,out pid))windows.Add(h);}catch{}return true;},IntPtr.Zero);
             object found=null;
+            Profile bound=null;
             foreach(var h in windows){
                 int pid;
                 if(!Candidate(h,out pid)||Foreground(h))continue;
@@ -195,7 +276,9 @@ namespace Shiban {
                     var address=DocumentAddress(doc);
                     if(ProfileKey(address)!=""){
                         var profile=Bound(p,account,scope);
-                        page=Scan(profile).Page();
+                        var snapshot=Scan(profile);
+                        page=snapshot.Page();
+                        bound=snapshot;
                     }else if(String.IsNullOrEmpty(scope)){
                         var url=PublicLink(address);
                         if(url!="")page=ReadOpenArticle(p,doc,url,account);
@@ -209,6 +292,10 @@ namespace Shiban {
                 found=page;
             }
             if(found==null)throw new Stop(String.IsNullOrEmpty(scope)?"history_page_missing":"history_changed");
+            if(advance){
+                if(bound==null)throw new Stop("history_changed");
+                return PageStep(bound,cursor,direction);
+            }
             return found;
         }
     }

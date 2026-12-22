@@ -9,7 +9,8 @@ const WxDesktop=(()=>{
     history_account:"WX-42 · 无法确认唯一的公众号入口。请在独立窗口点进目标主页，再继续。",
     history_changed:"WX-43 · 主页、文章或窗口已变化，请回到原公众号主页后继续。",
     history_cards:"WX-44 · 未读到带日期的公开文章。请确认「文章」列表已加载。",
-    history_scroll:"WX-45 · 未能在后台加载更早文章。可在主页下翻一屏，切回拾版点继续。",
+    history_scroll:"WX-45 · 微信没有提供可用的后台滚动控件。已保留读到的列表，不会改用鼠标或键盘。",
+    history_stalled:"WX-51 · 微信列表没有加载更多内容。已保留进度，可稍后继续。",
     history_invoke:"WX-46 · 当前微信控件不支持后台打开。助手不会抢焦点或模拟点击。",
     history_return:"WX-47 · 请等公众号主页加载后点继续。",
     history_mismatch:"WX-48 · 原文署名或标题与主页不符，已暂停。请回到原主页核对。",
@@ -52,7 +53,7 @@ const WxDesktop=(()=>{
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
       throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
-    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{}),...(reply.passive===1?{passive:true}:{})}:true;
+    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{}),...(reply.passive===1?{passive:true}:{}),...(reply.paging===1?{paging:true}:{})}:true;
     if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
     if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&
@@ -128,7 +129,8 @@ const WxDesktop=(()=>{
           }catch(e){finish(e)}
         });
         // The old native host rejects these commands before touching WeChat.
-        const payload=browse?{command:"profile_snapshot",account:browse.account,scope:browse.scope}:
+        const payload=browse?.direction?{command:"profile_scroll",account:browse.account,scope:browse.scope,direction:browse.direction,cursor:browse.cursor}:
+          browse?{command:"profile_snapshot",account:browse.account,scope:browse.scope}:
           inspect?{command:"inspect"}:word?{command:"results_snapshot",keyword:word}:{command:"ping"};
         port.postMessage({version:1,revision:2,...payload});
       }catch(e){unavailable(e?.message)}

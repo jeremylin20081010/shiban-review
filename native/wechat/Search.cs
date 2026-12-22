@@ -10,8 +10,8 @@ using ShibanUIA;
 namespace Shiban {
     sealed class Stop:Exception { public Stop(string code):base(code){} }
 
-    // Passive reader. A public page must already be open. Never enter a
-    // query, navigate through WeChat, scroll or activate any window.
+    // Search results are read-only. Only the separately scoped profile
+    // command can scroll, and no command enters text or activates a window.
     static partial class Search {
         delegate bool EnumProc(IntPtr hwnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
