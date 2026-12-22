@@ -7,6 +7,16 @@ const WxDesktop=(()=>{
   let last=null;
   const forget=()=>{last=null};
   const errors={
+    history_page_missing:"WX-41 · 请在微信独立窗口中打开目标公众号的主页，选「文章」，再切回拾版。",
+    history_account:"WX-42 · 无法确认唯一的公众号入口。请在独立窗口点进目标主页，再继续。",
+    history_changed:"WX-43 · 主页、文章或窗口已变化，请回到原公众号主页后继续。",
+    history_cards:"WX-44 · 未读到带日期的公开文章。请确认「文章」列表已加载。",
+    history_scroll:"WX-45 · 未能在后台加载更早文章。可在主页下翻一屏，切回拾版点继续。",
+    history_invoke:"WX-46 · 当前微信控件不支持后台打开。助手不会抢焦点或模拟点击。",
+    history_return:"WX-47 · 请等公众号主页加载后点继续。",
+    history_mismatch:"WX-48 · 原文署名或标题与主页不符，已暂停。请回到原主页核对。",
+    history_article_missing:"WX-49 · 未读到公开原文地址。请通过文章署名返回原主页，再点继续。",
+    history_limit:"WX-50 · 主页单页内容过多，已保留已读图文。可拆分时间范围。",
     closed:"WX-20 · 未找到独立搜一搜窗口。请保持窗口未最小化，再切回拾版。",
     document:"WX-21 · 发现微信窗口，但它没有提供可识别的搜索页面。请等待页面加载后再试。",
     documents:"WX-22 · 同一窗口有多个可见页面，无法安全确定搜索范围。",
@@ -41,7 +51,7 @@ const WxDesktop=(()=>{
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
       throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
-    if(!word&&reply.code==="connected")return true;
+    if(!word&&reply.code==="connected")return reply.history===1?{history:true}:true;
     if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
     if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&
@@ -68,7 +78,20 @@ const WxDesktop=(()=>{
     if(/permission|nativeMessaging|user gesture/i.test(reason))return Error("WX-07 · 本机通信权限未生效。请重新加载拾版，关闭旧窗口，再点「检测连接」并允许权限。");
     return Error("WX-08 · 无法连接微信助手。请打开新版助手执行「检查安装」，再重试。");
   }
-  async function request(word,signal,inspect=false){
+  async function authorizeHistory(){
+    if(typeof chrome==="undefined"||!chrome.runtime?.id||!chrome.permissions?.request)throw Error("请使用 Windows 上的拾版 Chrome 扩展。");
+    const required={permissions:["nativeMessaging"],origins:WxArchive.hosts};
+    if(await chrome.permissions.contains(required)||await chrome.permissions.request(required))return true;
+    if(!await chrome.permissions.contains({permissions:required.permissions}))throw Error("WX-07 · 未授权本机通信。");
+    return false;
+  }
+  function historyReply(reply){
+    if(reply?.version!==1||reply?.revision!==2||reply.code==="request")throw Error("WX-40 · 请更新支持「微信主页历史」的 Windows 助手。");
+    if(Object.hasOwn(errors,reply.code))throw Error(errors[reply.code]);
+    if(!["history_page","history_article"].includes(reply.code))throw Error("WX-34 · 主页历史回复异常。");
+    return reply;
+  }
+  async function request(word,signal,inspect=false,browse=null){
     if(typeof chrome==="undefined"||!chrome.runtime?.id||!chrome.permissions?.request)
       throw Error("微信助手仅支持 Windows 上的完整 Chrome 扩展。");
     if(word.length>80||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(word))throw Error("请使用 80 字以内的单行关键词。");
@@ -99,12 +122,12 @@ const WxDesktop=(()=>{
         port.onMessage.addListener(reply=>{
           if(done)return;
           try{
-            const value=parse(reply,word,inspect);
+            const value=browse?historyReply(reply):parse(reply,word,inspect);
             if(word)last=typeof reply.target==="string"&&/^[0-9:-]{3,256}$/.test(reply.target)?{target:reply.target,previous:word}:null;
             finish(null,value);
           }catch(e){finish(e)}
         });
-        const payload=inspect?{command:"inspect"}:word?{command:"search",keyword:word,...last}:{command:"ping"};
+        const payload=browse?{command:"history",op:browse.op,account:browse.account,scope:browse.scope,card:browse.card}:inspect?{command:"inspect"}:word?{command:"search",keyword:word,...last}:{command:"ping"};
         port.postMessage({version:1,revision:2,...payload});
       }catch(e){unavailable(e?.message)}
     });
@@ -123,5 +146,6 @@ const WxDesktop=(()=>{
     });
     return rows;
   }
-  return {request,parse,candidates,forget,inspect:signal=>request("",signal,true)};
+  return {request,parse,candidates,forget,inspect:signal=>request("",signal,true),authorizeHistory,
+    history:(payload,signal)=>request("",signal,false,payload)};
 })();

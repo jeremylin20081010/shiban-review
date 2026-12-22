@@ -121,7 +121,7 @@ const WxLibrary=(()=>{
       if(hint&&!within(hint,period)){outside++;return}
       const key=identity(url);
       if(seen.has(url)||seen.has(key)){duplicates++;return}
-      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||""});
+      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||"",...(row.fromHistory?{fromHistory:true}:{})});
     }
     function inspect(item,meta){
       const url=link(meta.url)||link(meta.canonical)||link(meta.shared),name=String(meta.account||"").trim().slice(0,128);
@@ -131,6 +131,15 @@ const WxLibrary=(()=>{
       if(!name||(!url&&!temporary))throw Error("未识别到公开原文或公众号名称");
       if(item.accountId&&meta.accountId&&item.accountId!==meta.accountId)throw Error("正文所属公众号与所选账号不符");
       if(!(item.accountId&&item.accountId===meta.accountId)&&item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
+      if(item.fromHistory){
+        if(!day(meta.date))throw Error("未能从原文确认发布日期");
+        if(!meta.title||normalize(item.title)!==normalize(meta.title))throw Error("原文标题和微信主页不符");
+        const expected=link(item.url);
+        for(const address of [meta.url,meta.canonical,meta.shared].map(link).filter(Boolean)){
+          if(expected.includes("?")&&address.includes("?")&&identity(address)!==identity(expected))
+            throw Error("原文身份与微信主页不符");
+        }
+      }
       const date=day(meta.date)||item.date;
       if(!date)throw Error("缺少可靠的发布日期，未纳入日期范围");
       if(!within(date,period)){outside++;return null}
@@ -153,7 +162,14 @@ const WxLibrary=(()=>{
     return {add,inspect,save,fail,todo,results,notes,errors,summary};
   }
   function report(job){
-    return {...job.queue.summary(),history:job.history||[],unfinishedAccounts:job.pages.map(a=>a.name),
+    const articles=job.queue.results,archive={
+      html:articles.filter(a=>a.original?.html).length,templates:articles.filter(a=>a.layout?.capture?.tree).length,
+      embeddedImages:articles.reduce((n,a)=>n+(a.original?.images||[]).filter(x=>x.dataUrl).length,0),
+      linkedImages:articles.reduce((n,a)=>n+(a.original?.images||[]).filter(x=>!x.dataUrl).length,0)
+    };
+    const unfinishedAccounts=job.pages.map(a=>a.name);
+    if(job.timeline&&!job.done)unfinishedAccounts.push(job.timeline.name||"当前微信主页");
+    return {...job.queue.summary(),history:job.history||[],archive,unfinishedAccounts,
       overview:overview(job.queue.results)};
   }
   function collection(job){
@@ -179,7 +195,7 @@ const WxLibrary=(()=>{
   }
   async function run(job,{page,read,signal,wait,update}){
     const {queue:q,pages}=job;
-    let failures=0;
+    let failures=job.timeline?.consecutive||0;
     while(pages.length){
       const a=pages[0];
       signal.throwIfAborted();
@@ -214,9 +230,13 @@ const WxLibrary=(()=>{
       q.todo.shift();update("");
       // A missing offline snapshot is expected for older metadata. Keep
       // scanning for the remaining local articles without prompting for Wi-Fi.
-      if(!job.offline&&failures>=3&&q.todo.length)throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
+      if(job.timeline)job.timeline.consecutive=failures;
+      if(!job.offline&&failures>=3&&(q.todo.length||job.timeline)){
+        if(job.timeline)job.timeline.consecutive=0;
+        throw Error("连续三篇未能读取，已暂停。请检查网络和页面状态。");
+      }
     }
-    job.done=true;
+    if(!job.timeline)job.done=true;
   }
   return {batch,run,overview,report,normalize,chinaDay,day,range,within,link,links,resultLink,searchUrl,publicAccounts,identity,createQueue,collection};
 })();
