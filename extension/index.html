@@ -98,17 +98,19 @@
       <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。搜狗只补充公开文章署名，不能证明历史发文齐全。</p>
       <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
       <details id="wxDesktop">
-        <summary>微信只读模式 · 搜索结果与历史图文</summary>
-        <p>输入公众号名称，按回车或点「匹配公众号」。优先读取独立微信窗口已显示的同词结果，也可用完整账号名匹配索引。不会在微信中输入、点击、翻页或切换窗口。</p>
+        <summary>微信后台读取 · 自动翻页与图文归档</summary>
+        <p>输入公众号名称，按回车或点「匹配公众号」。优先读取独立微信窗口已显示的同词结果，也可用完整账号名匹配索引。只匹配名称时不会翻页。</p>
         <div class="wxRow"><button id="wxNative" class="outline">匹配公众号</button><button id="wxPing" class="text">检测连接</button><button id="wxInspect" class="text">检测搜索窗口</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
         <label>拾版扩展 ID<input id="wxExtensionId" readonly spellcheck="false" aria-label="拾版扩展 ID"></label>
-        <p>只读取后台的公开页面，不操作聊天。检测连接时应显示「只读助手」。旧版助手需要单独更新。</p>
+        <p>检测连接应显示「后台翻页版」。旧助手需单独更新。助手不打开微信文章，不输入文字或操作聊天。</p>
         <p id="wxNativeStatus" role="status"></p>
         <div id="wxHistoryPanel">
           <label>历史来源<select id="wxHistorySource"><option value="">当前主页或已打开的推文</option></select></label>
+          <label><input id="wxAutoPages" type="checkbox" checked> 自动翻页至开始日期（仅限后台的公众号文章列表）</label>
           <label><input id="wxCatalog" type="checkbox" checked> 用免费公开订阅补充链接</label>
           <label><input id="wxHistorySearch" type="checkbox"> 同时用搜狗微信查找所选公众号的文章（发送账号名）</label>
-          <p>可以先勾选账号，再按日期读取。公众号主页只提供标题时，将从本机索引和获授权的公开订阅查找原文。未收录的文章会在报告中标出。微信保持原页。</p>
+          <label><input id="wxTitleSearch" type="checkbox"> 缺链接时逐篇补查（将账号名和公开标题发送至搜狗微信）</label>
+          <p>先在微信独立窗口打开目标公众号的「文章」，保持未最小化，切回拾版。选日期后点「读取微信历史」。Chrome 在后台标签页逐篇读取，缺失项列在覆盖报告。只有账号名称时仅能使用索引等补充来源。</p>
         </div>
         <button id="wxPickLinks" class="text" hidden>选中本次原文链接</button>
       </details>

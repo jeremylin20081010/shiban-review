@@ -143,6 +143,7 @@ const WxLibrary=(()=>{
       const date=day(meta.date)||item.date;
       if(!date)throw Error("缺少可靠的发布日期，未纳入日期范围");
       if(!within(date,period)){outside++;return null}
+      if(item.fromHistory&&item.date&&date!==item.date)throw Error("原文发布日期与列表不符");
       const target=link(item.url);
       if(target?.includes("?")&&url.includes("?")&&identity(target)!==identity(url))throw Error("原文链接与索引文章不符");
       if(accepted.has(identity(url))){duplicates++;return null}

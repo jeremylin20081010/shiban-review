@@ -11,7 +11,7 @@
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
     $("wxRecovery").hidden=!retry||!bad||offline.checked;
   }
-  const lock=["wxHistorySearch","wxCatalog","wxHistoryStart","wxHistorySource","wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
+  const lock=["wxAutoPages","wxTitleSearch","wxHistorySearch","wxCatalog","wxHistoryStart","wxHistorySource","wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
@@ -40,7 +40,9 @@
     const s=job.queue.summary(),pages=job.pages.length+(job.timeline?job.timeline.accounts.length-job.timeline.next:0);
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
     for(const {report:r} of job.timeline?.accounts||[]){
-      coverage.push((r.name||"当前页")+" · "+r.status+" · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片 "+r.skipped+" 张");
+      coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表 · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
+      if(r.stopReason)coverage.push(r.stopReason);
+      for(const gap of r.gaps||[])coverage.push(gap.date+" · "+gap.title+" · "+gap.reason);
     }
     const notes=coverage.concat(s.notes,s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
     $("wxReport").hidden=!notes.length;$("wxIssues").textContent=notes.join("\n");
@@ -207,9 +209,11 @@
       const selected=history?[$("wxHistorySource").value]:names;
       WxHistory.create(batch,selected,$("wxCatalog").checked);
       batch.timeline.web=$("wxHistorySearch").checked;
+      batch.timeline.auto=$("wxAutoPages").checked;
+      batch.timeline.titles=$("wxTitleSearch").checked;
     }
-    const images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web):!offline.checked&&await B.allowImages().catch(()=>false);
-    const lookup=batch.timeline?.web&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
+    const images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
+    const lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
     const online=!!(batch.timeline?.catalog&&await globalThis.chrome?.permissions?.contains?.({origins:I.origins}));
     signal.throwIfAborted();
     if(!resume){
@@ -249,9 +253,14 @@
     const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     if(job.timeline){
       await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
-      const missing=job.timeline.accounts.reduce((n,t)=>n+t.report.missing,0);
-      refresh("后台只读结束。"+(missing?missing+" 篇没有可用链接。":"")+
-        (job.queue.results.length?"可下载合集 JSON 或导入拾版。":"没有找到范围内的原文。可补充链接或导入订阅，详情见覆盖报告。"),!job.queue.results.length);
+      const reports=job.timeline.accounts.map(t=>t.report);
+      const gaps=reports.reduce((n,r)=>n+r.gaps.length,0);
+      const stopped=reports.find(r=>r.stopReason);
+      const partial=reports.some(r=>r.skipped||!["已翻过开始日","已看到列表末尾"].includes(r.coverage))||gaps||job.queue.errors.length;
+      refresh((stopped?"已暂停。"+stopped.stopReason:reports.map(r=>r.name+" · "+r.coverage).join("，")+"。")+
+        (gaps?gaps+" 篇未保存或归档不完整。":"")+
+        (job.queue.results.length?"可下载已读合集 JSON 或导入拾版。":"未读取到范围内的原文。")+
+        (partial?"请查看覆盖报告。":""),!!(stopped||partial||!job.queue.results.length));
       return;
     }
     await drain();
@@ -276,7 +285,7 @@
         }
         signal.throwIfAborted();
         if(!searching){
-          status.textContent=data?.passive?"助手已连接 · 只读助手。不会切换微信窗口。":"助手已连接 · 请更新只读助手，旧版搜索和打开文章操作已禁用。";
+          status.textContent=data?.paging?"助手已连接 · 后台翻页版。仅滚动已打开的公众号文章列表。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
           return;
         }
         let library=[],cacheNote="";

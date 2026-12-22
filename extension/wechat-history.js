@@ -1,6 +1,5 @@
 "use strict";
-// A snapshot only inspects an already open public document. There are no
-// navigation, retry-click or scroll commands, even when a card has no URL.
+// Read public lists in place. Only Chrome follows article links.
 const WxHistory=(()=>{
   const binding=v=>typeof v==="string"&&/^[A-F0-9]{64}$/.test(v);
   const valid=(s,n)=>typeof s==="string"&&s.trim()&&s.length<=n&&!/[\u0000-\u001f\u007f]/u.test(s);
@@ -9,13 +8,13 @@ const WxHistory=(()=>{
     const names=[...new Set(Array.isArray(selection)?selection:[selection])];
     if(!names.length||names.some(name=>name!==""&&!valid(name,128)))invalid();
     const accounts=names.map(name=>{
-      const report={name,source:"微信只读与索引",listed:0,oldest:"",newest:"",skipped:0,
+      const report={name,source:"微信主页与索引",pages:0,cards:0,coverage:"待检查",gaps:[],listed:0,oldest:"",newest:"",skipped:0,
         resolved:0,missing:0,status:"待检查"};
       job.history.push(report);
-      return {name,scope:"",report,links:new Set(),known:new Set(),biz:""};
+      return {name,scope:"",report,links:new Set(),known:new Set(),biz:"",visible:new Map(),cursors:new Set(),tried:new Set(),extra:[]};
     });
-    job.queue.notes.push("只读已加载的公开页面和可用索引。未展开、失效或未收录的图文可能缺失。");
-    job.timeline={accounts,catalog,next:0,consecutive:0};
+    job.queue.notes.push("按公开列表和可用索引核对。未展开、失效或未收录的图文可能缺失。");
+    job.timeline={accounts,catalog,auto:true,next:0,consecutive:0};
   }
   function snapshot(t,page,W){
     if(!valid(page?.account,128)||(t.name&&page.account!==t.name))invalid();
@@ -110,8 +109,7 @@ const WxHistory=(()=>{
     }
     r.resolved=t.links.size;
     r.missing=visible.filter(x=>W.within(x.date,period)&&!matched.has(key(x))).length;
-    if(r.missing)q.notes.push(t.name+" · "+r.missing+" 篇未得到公开链接，未点击微信。可补充原文链接或导入 RSS。");
-    if(!r.resolved)q.notes.push(t.name+" · 指定日期内没有可用链接。可选用搜狗微信补充、导入订阅或补充原文链接。");
+    t.matched=matched;
   }
   async function supplement(lookup,name,W,signal,notes){
     const found=new Map();
@@ -119,7 +117,7 @@ const WxHistory=(()=>{
       signal.throwIfAborted();
       let data;
       try{data=await lookup(name,page,signal)}catch(e){
-        signal.throwIfAborted();
+        signal.throwIfAborted();if(e.pause)throw e;
         notes.push("公开搜索受限或没有返回结果，仍保留其他来源。");break;
       }
       const count=found.size;
@@ -136,7 +134,129 @@ const WxHistory=(()=>{
     notes.push(name+" · 公开搜索找到 "+found.size+" 篇同名账号候选，仅覆盖返回的结果。");
     return [...found.values()];
   }
-  async function run(job,{W,I,call,signal,update,drain,online=false,lookup}){
+  const rowKey=(x,W)=>x.date+"|"+W.normalize(x.title);
+  function remember(t,page,W){
+    const rows=snapshot(t,page,W);
+    for(const x of rows){
+      const k=rowKey(x,W),prev=t.visible.get(k);
+      if(prev?.url&&x.url&&W.identity(prev.url)!==W.identity(x.url))invalid();
+      if(!prev||x.url)t.visible.set(k,x);
+    }
+    if(page.code==="history_page"){
+      if(page.paging===1&&!binding(page.cursor))invalid();
+      t.cursors.add(page.cursor||"snapshot");
+      t.report.pages=t.cursors.size;
+      t.report.cards=t.visible.size;
+    }
+    return rows;
+  }
+  // Never navigate away from a profile. The host checks the profile identity
+  // and list cursor again immediately before moving its scroll position.
+  async function scan(t,h,period,{W,call,signal,update},notes){
+    const r=t.report;
+    const finish=(coverage,reason="")=>{
+      r.coverage=coverage;
+      r.stopReason=reason;
+      t.scanned=!reason;
+    };
+    let page;
+    try{page=await call({account:t.name,scope:t.scope},signal)}
+    catch(e){
+      signal.throwIfAborted();
+      if(!t.name||t.scope||!["history_page_missing","history_cards","busy","closed","multiple"].includes(e.code))throw e;
+      notes.push(t.name+" · 未能定位对应的后台主页，仅匹配索引。");
+      return finish("仅索引");
+    }
+    signal.throwIfAborted();
+    let rows=remember(t,page,W);
+    if(page.code==="history_open")return finish("单篇与索引");
+    if(!h.auto)return finish("仅已加载列表");
+    if(page.paging!==1){
+      notes.push("当前助手只支持读取已加载的文章。请单独更新 Windows 助手后再试。");
+      return finish("旧版助手，仅已加载列表");
+    }
+    let unchanged=0;
+    for(let step=0;step<400;step++){
+      signal.throwIfAborted();
+      // Do not stop on the first occurrence of the starting day. The next
+      // screen can contain other posts from the same day.
+      if(page.end)return finish("已看到列表末尾");
+      if(t.atTop&&rows.length&&rows.at(-1).date<period.start&&
+        rows.every((x,i)=>!i||x.date<=rows[i-1].date))return finish("已翻过开始日");
+      const direction=t.atTop?"older":"top",cursor=page.cursor;
+      update("后台翻页 · "+t.name+" · 已识别 "+r.cards+" 篇"+(rows.length?" · 当前至 "+rows.at(-1).date:""));
+      try{page=await call({account:t.name,scope:t.scope,direction,cursor},signal)}
+      catch(e){
+        signal.throwIfAborted();
+        if(!["history_stalled","history_scroll","history_limit"].includes(e.code))throw e;
+        return finish("列表未读完",e.message);
+      }
+      signal.throwIfAborted();
+      if(page?.paging!==1||page.code!=="history_page")invalid();
+      rows=remember(t,page,W);
+      if(direction==="top"){
+        t.atTop=page.moved===true||cursor===page.cursor;
+      }else if(!page.end&&page.cursor===cursor){
+        if(!page.moved||++unchanged>=50)return finish("列表未读完","没有加载到更早文章，可稍后点继续。");
+      }else unchanged=0;
+    }
+    return finish("列表未读完","已到单轮滚动上限，点继续可从当前列表接着查。");
+  }
+  async function byTitle(t,rows,index,period,{W,signal,lookup,update,wait}){
+    const found=new Set(index.map(x=>rowKey(x,W)));
+    for(const x of rows){
+      signal.throwIfAborted();
+      const k=rowKey(x,W);
+      if(x.url||!W.within(x.date,period)||found.has(k)||t.tried.has(k))continue;
+      update("正在按标题查找原文 · "+x.title.slice(0,48));
+      if(wait)await wait("title");
+      else await new Promise(resolve=>setTimeout(resolve,1500));
+      signal.throwIfAborted();
+      let data;
+      try{data=await lookup(t.name+" "+x.title,1,signal)}
+      catch(e){
+        signal.throwIfAborted();
+        if(e.pause)throw e;
+        return "按标题查找暂时不可用，已保留其他来源。";
+      }
+      const hits=new Map();
+      for(const row of data.rows||[]){
+        if(W.normalize(row.account)!==W.normalize(t.name)||W.normalize(row.title)!==W.normalize(x.title))continue;
+        const knownDate=W.day(row.date);
+        // Relative labels such as 昨天 are not precise. The article itself
+        // must still match the card's absolute day before it can be saved.
+        if(knownDate&&knownDate!==x.date)continue;
+        const url=W.resultLink(row.url);
+        if(url)hits.set(W.identity(url),url);
+      }
+      if(hits.size===1)t.extra.push({...x,url:[...hits.values()][0]});
+      t.tried.add(k);
+    }
+  }
+  // Report what was actually saved, separately from discovery and routing.
+  // Only public title, day and reason are exported for a missing row.
+  function reconcile(t,q,W){
+    const r=t.report,period=q.summary().period,found=new Map();
+    for(const a of q.results){
+      if(W.normalize(a.source.account)===W.normalize(t.name))
+        found.set(rowKey({date:a.source.date,title:a.title},W),a);
+    }
+    const gaps=[];
+    let saved=0;
+    for(const x of t.visible.values()){
+      if(!W.within(x.date,period))continue;
+      const k=rowKey(x,W),article=found.get(k);
+      if(article)saved++;
+      const reason=!article?(t.matched?.has(k)?"未成功归档":"缺少唯一原文链接"):
+        !article.original?.html?"缺原文 HTML":!article.layout?.capture?.tree?"缺可编辑组件模板":
+        article.original.images?.some(i=>!i.dataUrl)?"部分图片仅保留链接":"";
+      if(reason)gaps.push({title:x.title,date:x.date,reason});
+    }
+    r.archived=saved;
+    r.gaps=gaps;
+  }
+  async function run(job,options){
+    const {W,I,signal,update,drain,online=false,lookup}=options;
     const h=job.timeline,q=job.queue;
     const useFeeds=!!(h.catalog&&online&&I);
     job.done=false;
@@ -156,35 +276,51 @@ const WxHistory=(()=>{
       while(h.next<h.accounts.length){
         signal.throwIfAborted();
         const t=h.accounts[h.next],r=t.report;
-        r.status="只读检查中";
-        update("正在检查"+(t.name?"「"+t.name+"」":"当前公开页面")+"，不会切换微信窗口…");
-        let page;
-        try{page=await call({account:t.name,scope:t.scope},signal)}
-        catch(e){
-          if(signal.aborted||!t.name||t.scope||!["history_page_missing","history_cards","busy","closed","multiple"].includes(e.code))throw e;
-          q.notes.push(t.name+" · 当前微信页面不可用，仅匹配索引。");
-        }
-        signal.throwIfAborted();
-        const visible=page?snapshot(t,page,W):[];
-        const index=await sources(I,W,t,useFeeds,signal,q.notes);
-        if(h.web&&lookup){
+        r.status="后台检查中";
+        update("正在核对"+(t.name?"「"+t.name+"」":"当前公开页面")+"…");
+        if(!t.scanned)await scan(t,h,q.summary().period,options,q.notes);
+        const visible=[...t.visible.values()];
+        if(!t.index)t.index=await sources(I,W,t,useFeeds,signal,q.notes);
+        if(h.web&&lookup&&!t.webDone){
           update("正在从搜狗微信补充「"+t.name+"」的公开文章…");
           const extra=await supplement(lookup,t.name,W,signal,q.notes);
-          const existing=new Set(index.concat(visible.filter(x=>x.url)).map(x=>W.normalize(x.title)));
-          for(const x of extra)if(!existing.has(W.normalize(x.title)))index.push(x);
-        }else if(h.web)q.notes.push("未授权公开搜索，仍使用其他来源。");
+          const existing=new Set(t.index.concat(visible.filter(x=>x.url)).map(x=>rowKey(x,W)));
+          for(const x of extra)if(!existing.has(rowKey(x,W)))t.index.push(x);
+          t.webDone=true;
+        }
+        if((h.web||h.titles)&&!lookup&&!t.noSearch){
+          t.noSearch=true;q.notes.push("未授权公开搜索，仍使用其他来源。");
+        }
         signal.throwIfAborted();
-        enqueue(job,t,visible,index,W);
-        r.status=page?.code==="history_open"?"已检查打开的推文和索引":page?"已检查已加载列表和索引":"已检查索引";
-        h.next++;
+        enqueue(job,t,visible,t.index.concat(t.extra),W);
+        if(h.titles&&lookup&&r.missing){
+          // Finish known articles before starting optional searches. An
+          // interrupted lookup can be resumed without repeating prior ones.
+          if(q.todo.length)await drain();
+          let warning;
+          try{warning=await byTitle(t,visible,t.index,q.summary().period,options)}
+          finally{enqueue(job,t,visible,t.index.concat(t.extra),W)}
+          if(warning)q.notes.push(warning);
+        }
+        signal.throwIfAborted();
+        r.status=r.coverage;
+        if(t.scanned)h.next++;
         if(q.todo.length)await drain();
+        reconcile(t,q,W);
+        if(!t.scanned){
+          r.status="已暂停";
+          update(r.stopReason);
+          return;
+        }
       }
       job.done=true;
-      update("只读检查结束");
+      update("已处理可用文章");
     }catch(e){
       const r=h.accounts[h.next]?.report;
       if(r)r.status=signal.aborted?"已暂停":"未完成";
       job.done=false;throw e;
+    }finally{
+      for(const t of h.accounts)reconcile(t,q,W);
     }
   }
   return {create,run};

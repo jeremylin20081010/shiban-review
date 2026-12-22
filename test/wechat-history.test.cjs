@@ -77,7 +77,7 @@ test("recheck dates, titles, canonical links and author on the public article",(
   const q=W.createQueue(W.range("2026-01-10","2026-01-14"));
   q.add({...first,url:link(2),fromHistory:true},account);
   const row=q.todo[0];
-  for(const changed of [{date:""},{account:"其他"},{title:"不符"},{canonical:link(8)}])
+  for(const changed of [{date:""},{date:second.date},{account:"其他"},{title:"不符"},{canonical:link(8)}])
     assert.throws(()=>q.inspect(row,{...row,...changed}));
   assert.equal(q.inspect(row,{...row,date:"2026-01-15"}),null);
   assert.equal(q.summary().outside,1);
@@ -104,4 +104,94 @@ test("resume a pending article after an interruption without reopening it in WeC
   await run();
   assert.equal(calls,1);
   assert.equal(job.queue.results.length,1);
+});
+
+const scrollPage=(rows,n,end=false,moved=true)=>({...page(rows,end),paging:1,cursor:String(n).repeat(64),moved,skipped:0});
+test("automatic paging covers adjacent screens and the entire first day without invoking articles",async()=>{
+  const messages=[];
+  const screens=[scrollPage([linked(first)],1),scrollPage([linked(recent),linked(first)],2),
+    scrollPage([linked(first),linked(second)],3),scrollPage([linked(second),linked(third)],4),
+    scrollPage([linked(third),linked(early)],5)];
+  const {job,run}=fixture(msg=>{messages.push(msg);return screens.shift()});
+  await run();
+  assert.ok(job.done);
+  assert.deepEqual(messages,[{account,scope:""},...[1,2,3,4].map(n=>({account,scope,direction:n===1?"top":"older",cursor:String(n).repeat(64)}))]);
+  const value=W.collection(job),r=value.report.history[0];
+  assert.deepEqual(value.articles.map(x=>x.source.url),[link(2),link(3),link(4)]);
+  assert.equal(r.pages,5);assert.equal(r.cards,5);assert.equal(r.archived,3);
+  assert.equal(r.coverage,"已翻过开始日");
+  assert.equal(r.gaps.length,3);
+  assert.ok(r.gaps.every(x=>x.reason.includes("图片")));
+  assert.doesNotMatch(JSON.stringify(value),/sessionid|OMIT_THIS|A{64}|[1-5]{64}/);
+});
+test("disable auto paging or receive a legacy reply without sending a scroll request",async()=>{
+  for(const auto of [false,true]){
+    let calls=0;
+    const {job,run}=fixture(()=>{calls++;return auto?page([linked(first)]):scrollPage([linked(first)],1)});
+    job.timeline.auto=auto;await run();
+    assert.equal(calls,1);assert.equal(job.queue.results.length,1);
+    assert.match(job.history[0].coverage,/已加载/);
+  }
+});
+test("a stalled scroll keeps verified articles and continues from the same bound list",async()=>{
+  const a=scrollPage([linked(first)],1,false,false),b=scrollPage([linked(second)],2,true);
+  let stalled=true;
+  const {job,run}=fixture(msg=>{
+    if(msg.direction==="older"&&!stalled)return b;
+    return a;
+  });
+  await run();
+  assert.equal(job.done,false);
+  assert.equal(job.queue.results.length,1);
+  assert.match(job.history[0].stopReason,/继续/);
+  stalled=false;await run();
+  assert.equal(job.done,true);
+  assert.equal(job.queue.results.length,2);
+  assert.equal(job.history[0].stopReason,"");
+  assert.equal(job.history[0].coverage,"已看到列表末尾");
+});
+test("unsupported scrolling still drains known URLs, but a foreground or swapped profile stops the scan",async()=>{
+  for(const code of ["history_scroll","busy","swap"]){
+    let calls=0;
+    const {job,run}=fixture(msg=>{
+      calls++;
+      if(!msg.direction)return scrollPage([linked(first)],1);
+      if(code==="swap")return {...scrollPage([linked(third)],2,true),scope:"B".repeat(64)};
+      throw Object.assign(Error(code),{code});
+    });
+    if(code==="history_scroll"){await run();assert.equal(job.queue.results.length,1)}
+    else{await assert.rejects(run,/busy|WX-43/);assert.equal(job.queue.results.length,0)}
+    assert.equal(job.done,false);assert.equal(calls,2);
+  }
+});
+test("only missing in-range cards trigger opt-in title searches, with exact account, title, date and ambiguity checks",async()=>{
+  for(const titles of [false,true]){
+    const asked=[];
+    const lookup=async(term,p)=>{
+      asked.push(term);assert.equal(p,1);
+      return {rows:[{...linked(first),account:account+"学院"},{...linked(first),date:second.date,account},
+        {...linked(second),account,date:"昨天"},{...linked(third),account},{...linked(third),account,url:link(8)}]};
+    };
+    const {job,run}=fixture(()=>scrollPage([recent,first,second,third,early],1,true),null,{lookup});
+    job.timeline.titles=titles;
+    await run();
+    assert.deepEqual(asked,titles?[first,second,third].map(x=>account+" "+x.title):[]);
+    assert.deepEqual(job.queue.results.map(x=>x.source.url),titles?[link(3)]:[]);
+    assert.equal(job.history[0].missing,titles?2:3);
+    assert.deepEqual(job.history[0].gaps.filter(g=>g.reason.includes("链接")&&!g.reason.includes("图片")).map(g=>g.title),
+      titles?[first.title,third.title]:[first.title,second.title,third.title]);
+  }
+});
+test("a verification request pauses title lookup without losing the first result or rescrolling",async()=>{
+  let calls=0,attempts=0;
+  const lookup=async term=>{
+    if(++attempts===2)throw Object.assign(Error("验证"),{pause:true});
+    return {rows:[{...linked(term.endsWith(first.title)?first:second),account}]};
+  };
+  const {job,run}=fixture(()=>{calls++;return scrollPage([first,second],1,true)},null,{lookup});
+  job.timeline.titles=true;
+  await assert.rejects(run,/验证/);
+  assert.equal(job.done,false);assert.equal(job.queue.todo.length,1);
+  await run();
+  assert.equal(calls,1);assert.equal(attempts,3);assert.equal(job.queue.results.length,2);
 });

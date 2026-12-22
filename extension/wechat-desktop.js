@@ -10,7 +10,7 @@ const WxDesktop=(()=>{
     history_changed:"WX-43 · 主页、文章或窗口已变化，请回到原公众号主页后继续。",
     history_cards:"WX-44 · 未读到带日期的公开文章。请确认「文章」列表已加载。",
     history_scroll:"WX-45 · 微信没有提供可用的后台滚动控件。已保留读到的列表，不会改用鼠标或键盘。",
-    history_stalled:"WX-51 · 微信列表没有加载更多内容。已保留进度，可稍后继续。",
+    history_stalled:"WX-53 · 微信列表没有加载更多内容。已保留进度，可稍后继续。",
     history_invoke:"WX-46 · 当前微信控件不支持后台打开。助手不会抢焦点或模拟点击。",
     history_return:"WX-47 · 请等公众号主页加载后点继续。",
     history_mismatch:"WX-48 · 原文署名或标题与主页不符，已暂停。请回到原主页核对。",
@@ -45,7 +45,7 @@ const WxDesktop=(()=>{
     if(reply.revision!==2&&(!word||["identity","field_type","unsupported","provider","changed"].includes(reply.code)))
       throw Error("WX-19 · 已连通旧版助手。请用新版安装包点「安装或更新」，再重新打开拾版。");
     if(inspect&&reply.code==="request")throw Error("WX-19 · 此助手不支持窗口检测。请下载新版助手，点「安装或更新」。");
-    if(word&&reply.code==="request")throw Error("WX-51 · 请更新到只读助手。旧版不会收到搜索指令。");
+    if(word&&reply.code==="request")throw Error("WX-51 · 请更新到后台翻页助手。旧版不会收到搜索指令。");
     if(Object.hasOwn(errors,reply.code))throw Object.assign(Error(errors[reply.code]),{code:reply.code});
     if(inspect){
       if(reply.code==="home_ready")return "已识别搜一搜首页。只读模式不会输入、提交或切换页面。";
@@ -88,7 +88,7 @@ const WxDesktop=(()=>{
     return chrome.permissions.contains({origins:WxArchive.hosts});
   }
   function historyReply(reply){
-    if(reply?.version!==1||reply?.revision!==2||reply.code==="request")throw Error("WX-40 · 请安装新版只读助手。为避免抢前台，旧版操作已禁用。");
+    if(reply?.version!==1||reply?.revision!==2||reply.code==="request")throw Error("WX-40 · 请安装新版后台翻页助手。为避免抢前台，旧版操作已禁用。");
     if(Object.hasOwn(errors,reply.code))throw Object.assign(Error(errors[reply.code]),{code:reply.code});
     if(!["history_page","history_open"].includes(reply.code))throw Error("WX-34 · 主页历史回复异常。");
     return reply;
