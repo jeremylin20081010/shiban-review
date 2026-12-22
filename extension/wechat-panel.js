@@ -40,7 +40,7 @@
     const s=job.queue.summary(),pages=job.pages.length+(job.timeline?job.timeline.accounts.length-job.timeline.next:0);
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
     for(const {report:r} of job.timeline?.accounts||[]){
-      coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表 · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
+      coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表"+(r.listOldest?"（"+r.listOldest+" 至 "+r.listNewest+"）":"")+" · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
       if(r.stopReason)coverage.push(r.stopReason);
       for(const gap of r.gaps||[])coverage.push(gap.date+" · "+gap.title+" · "+gap.reason);
     }
@@ -208,9 +208,12 @@
     if(!resume&&(history||names.length)){
       const selected=history?[$("wxHistorySource").value]:names;
       WxHistory.create(batch,selected,$("wxCatalog").checked);
-      batch.timeline.web=$("wxHistorySearch").checked;
+    }
+    if(batch.timeline){
       batch.timeline.auto=$("wxAutoPages").checked;
       batch.timeline.titles=$("wxTitleSearch").checked;
+      batch.timeline.web=$("wxHistorySearch").checked;
+      batch.timeline.catalog=$("wxCatalog").checked;
     }
     const images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
     const lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;

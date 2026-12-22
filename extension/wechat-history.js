@@ -92,7 +92,10 @@ const WxHistory=(()=>{
       const k=key(x);
       if(!direct.has(k)&&!conflicts.has(k)&&urls.get(k)===W.identity(x.url))picks.push(x);
     }
-    if(conflicts.size)q.notes.push(t.name+" · 同日同题出现不同链接，未自动采用有歧义的索引。");
+    if(conflicts.size&&!t.warnedConflict){
+      t.warnedConflict=true;
+      q.notes.push(t.name+" · 同日同题出现不同链接，未自动采用有歧义的索引。");
+    }
     for(const x of [...visible,...picks]){
       t.known.add(key(x));
       if(x.date&&(!r.oldest||x.date<r.oldest))r.oldest=x.date;
@@ -141,6 +144,9 @@ const WxHistory=(()=>{
       const k=rowKey(x,W),prev=t.visible.get(k);
       if(prev?.url&&x.url&&W.identity(prev.url)!==W.identity(x.url))invalid();
       if(!prev||x.url)t.visible.set(k,x);
+      const r=t.report;
+      if(x.date&&(!r.listOldest||x.date<r.listOldest))r.listOldest=x.date;
+      if(x.date&&(!r.listNewest||x.date>r.listNewest))r.listNewest=x.date;
     }
     if(page.code==="history_page"){
       if(page.paging===1&&!binding(page.cursor))invalid();
@@ -180,7 +186,7 @@ const WxHistory=(()=>{
       signal.throwIfAborted();
       // Do not stop on the first occurrence of the starting day. The next
       // screen can contain other posts from the same day.
-      if(page.end)return finish("已看到列表末尾");
+      if(page.end&&(t.atTop||!page.needTop))return finish("已看到列表末尾");
       if(t.atTop&&rows.length&&rows.at(-1).date<period.start&&
         rows.every((x,i)=>!i||x.date<=rows[i-1].date))return finish("已翻过开始日");
       const direction=t.atTop?"older":"top",cursor=page.cursor;
@@ -202,8 +208,13 @@ const WxHistory=(()=>{
     }
     return finish("列表未读完","已到单轮滚动上限，点继续可从当前列表接着查。");
   }
-  async function byTitle(t,rows,index,period,{W,signal,lookup,update,wait}){
-    const found=new Set(index.map(x=>rowKey(x,W)));
+  async function byTitle(t,rows,job,{W,signal,lookup,update,wait,drain}){
+    const q=job.queue,period=q.summary().period;
+    const found=new Set(t.index.map(x=>rowKey(x,W)));
+    for(const a of q.results){
+      if(W.normalize(a.source.account)===W.normalize(t.name))
+        found.add(rowKey({title:a.title,date:a.source.date},W));
+    }
     for(const x of rows){
       signal.throwIfAborted();
       const k=rowKey(x,W);
@@ -229,8 +240,16 @@ const WxHistory=(()=>{
         const url=W.resultLink(row.url);
         if(url)hits.set(W.identity(url),url);
       }
-      if(hits.size===1)t.extra.push({...x,url:[...hits.values()][0]});
       t.tried.add(k);
+      if(hits.size!==1)continue;
+      const url=[...hits.values()][0];
+      const id=new URL(url).searchParams.get("__biz");
+      if(t.biz&&id&&t.biz!==id)continue;
+      t.extra.push({...x,url});
+      // Temporary search redirects can expire while other titles are being
+      // searched. Resolve the current one before requesting the next.
+      enqueue(job,t,rows,t.index.concat(t.extra),W);
+      if(q.todo.length)await drain();
     }
   }
   // Report what was actually saved, separately from discovery and routing.
@@ -242,17 +261,19 @@ const WxHistory=(()=>{
         found.set(rowKey({date:a.source.date,title:a.title},W),a);
     }
     const gaps=[];
-    let saved=0;
+    let saved=0,missing=0;
     for(const x of t.visible.values()){
       if(!W.within(x.date,period))continue;
       const k=rowKey(x,W),article=found.get(k);
       if(article)saved++;
+      else if(!t.matched?.has(k))missing++;
       const reason=!article?(t.matched?.has(k)?"未成功归档":"缺少唯一原文链接"):
         !article.original?.html?"缺原文 HTML":!article.layout?.capture?.tree?"缺可编辑组件模板":
         article.original.images?.some(i=>!i.dataUrl)?"部分图片仅保留链接":"";
       if(reason)gaps.push({title:x.title,date:x.date,reason});
     }
     r.archived=saved;
+    r.missing=missing;
     r.gaps=gaps;
   }
   async function run(job,options){
@@ -297,9 +318,7 @@ const WxHistory=(()=>{
           // Finish known articles before starting optional searches. An
           // interrupted lookup can be resumed without repeating prior ones.
           if(q.todo.length)await drain();
-          let warning;
-          try{warning=await byTitle(t,visible,t.index,q.summary().period,options)}
-          finally{enqueue(job,t,visible,t.index.concat(t.extra),W)}
+          const warning=await byTitle(t,visible,job,options);
           if(warning)q.notes.push(warning);
         }
         signal.throwIfAborted();

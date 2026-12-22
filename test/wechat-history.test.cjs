@@ -191,7 +191,22 @@ test("a verification request pauses title lookup without losing the first result
   const {job,run}=fixture(()=>{calls++;return scrollPage([first,second],1,true)},null,{lookup});
   job.timeline.titles=true;
   await assert.rejects(run,/验证/);
-  assert.equal(job.done,false);assert.equal(job.queue.todo.length,1);
+  assert.equal(job.done,false);assert.equal(job.queue.todo.length,0);
+  assert.equal(job.queue.results.length,1);
   await run();
   assert.equal(calls,1);assert.equal(attempts,3);assert.equal(job.queue.results.length,2);
+});
+
+test("starting near the tail checks the top first and handles a virtual list",async()=>{
+  const steps=[];
+  const {job,run}=fixture(msg=>{
+    steps.push(msg.direction||"snapshot");
+    if(!msg.direction)return {...scrollPage([linked(early)],1,true),needTop:true};
+    return msg.direction==="top"?scrollPage([linked(first)],2):scrollPage([linked(second),linked(early)],3,true);
+  });
+  await run();
+  assert.deepEqual(steps,["snapshot","top","older"]);
+  assert.equal(job.history[0].listOldest,early.date);
+  assert.equal(job.history[0].listNewest,first.date);
+  assert.deepEqual(job.queue.results.map(a=>a.title),[first.title,second.title]);
 });

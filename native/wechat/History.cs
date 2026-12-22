@@ -81,7 +81,16 @@ namespace Shiban {
             internal object Page(bool moved=false){
                 var safe=cards.FindAll(c=>!c.duplicate);
                 if(safe.Count==0&&!end)throw new Stop("history_cards");
-                return new{version=1,revision=2,code="history_page",scope=scope,account=account,cards=safe,
+                // A virtual list may already be at the last screen when the
+                // user starts another date range. Its visible tail alone
+                // does not establish that the newer articles were scanned.
+                bool needTop=false;
+                if(end&&window!=null&&cards.Count>0){
+                    var list=ListScroll(window.doc,cards);
+                    needTop=list!=null&&list.CurrentVerticalScrollPercent>0.01;
+                    Check();
+                }
+                return new{version=1,revision=2,code="history_page",scope=scope,account=account,cards=safe,needTop=needTop,
                     skipped=ambiguous+unparsed,end=end,paging=1,cursor=Cursor(),moved=moved};
             }
         }
@@ -114,7 +123,7 @@ namespace Shiban {
         }
         static Profile Scan(Profile a){
             a.Check();
-            ReadCards(a,Find(a.window.doc,TextType,Button,Tab),DateTime.UtcNow.AddHours(8).Date);
+            ReadCards(a,Find(a.window.doc,TextType,Button,Tab,Link),DateTime.UtcNow.AddHours(8).Date);
             a.Check();return a;
         }
         static void ReadCards(Profile a,IUIAutomationElementArray fields,DateTime today){
@@ -135,7 +144,7 @@ namespace Shiban {
                     else if(name=="置顶"||Regex.IsMatch(name,@"^(?:\d{4}年)?\d{1,2}月\d{1,2}日$"))date="";
                     continue;
                 }
-                if(type!=Button)continue;
+                if(type!=Button&&type!=Link)continue;
                 string title=CardTitle(name);
                 if(title==""){
                     if(Regex.IsMatch(name,@"\d+个内容|阅读|篇文章"))a.unparsed++;
@@ -154,13 +163,21 @@ namespace Shiban {
         }
         // Only read addresses exposed on the card or a single unambiguous
         // descendant. Never invoke a card, tab, link, or byline.
-        static string CardAddress(IUIAutomationElement e){
+        static string ExposedAddress(IUIAutomationElement e){
             string link=PublicLink(DocumentAddress(e));
+            if(link!="")return link;
+            // Some cards expose an address only as a tooltip. Accept only
+            // an entire public URL, never arbitrary text or page parameters.
+            try{return PublicLink(e.CurrentHelpText);}
+            catch(COMException){return "";}
+        }
+        static string CardAddress(IUIAutomationElement e){
+            string link=ExposedAddress(e);
             if(link!="")return link;
             var children=Find(e,Link);
             if(children==null||children.Length>8)return "";
             for(int i=0;i<children.Length;i++){
-                var next=PublicLink(DocumentAddress(children.GetElement(i)));
+                var next=ExposedAddress(children.GetElement(i));
                 if(next=="")continue;
                 if(link!=""&&next!=link)return "";
                 link=next;

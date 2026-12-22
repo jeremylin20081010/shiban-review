@@ -276,6 +276,28 @@ async function fixture(){
           roundTrip.original.html===raw&&roundTrip.original.images.every(i=>i.dataUrl)&&
           JSON.stringify(roundTrip.layout.capture.tree).includes("circle")&&$("wxArticles").options.length===1&&
           !$("wxJson").disabled&&$("wxContinue").hidden&&webCalls===0,"history archive "+$("wxStatus").textContent);
+        check($("wxAutoPages").checked&&!$("wxTitleSearch").checked,"history defaults");
+        const steps=[],originals=[],actor="自动翻页示例";
+        WxDesktop.history=async msg=>{
+          steps.push(msg.direction||"snapshot");
+          const additional=msg.direction==="older";
+          const cards=[{key,title,date,url:"https://mp.weixin.qq.com/s/page-1"}];
+          if(additional)cards.push({key:"C".repeat(64),title:"第二篇",date,url:"https://mp.weixin.qq.com/s/page-2"});
+          return {code:"history_page",account:actor,paging:1,scope,cursor:(additional?"E":"D").repeat(64),
+            cards,end:additional,moved:additional};
+        };
+        WxHistory.run=async(job,options)=>{
+          await readHistory(job,options);
+          const value=WxLibrary.collection(job);
+          check(value.report.archive.templates===2&&value.report.archive.html===2&&
+            value.report.archive.embeddedImages===4&&value.report.history[0].gaps.length===0,"paged coverage");
+          originals.push(...WxBrowser.reopen(JSON.stringify(value)).queue.results);
+        };
+        $("wxHistoryStart").click();await idle();
+        check(steps.join()==="snapshot,top,older"&&originals.length===2&&
+          originals.every(a=>a.original.html===raw&&a.layout.capture.tree&&a.source.account===actor)&&
+          $("wxArticles").options.length===2&&$("wxStatus").textContent.includes("已看到列表末尾")&&
+          !$("wxJson").disabled&&$("wxContinue").hidden&&webCalls===0,"paged archives "+$("wxStatus").textContent);
       }finally{
         WxDesktop.authorizeHistory=allowHistory;WxDesktop.history=historyCall;WxHistory.run=readHistory;
         WxDesktop.request=ask;WxBrowser.query=webQuery;WxBrowser.collect=collect;$("wxDesktop").open=false;

@@ -149,7 +149,7 @@ namespace Shiban {
                 Label(e)=="Shiban UIA fixture profile cards"&&DocumentAddress(e).StartsWith("file:",StringComparison.OrdinalIgnoreCase));
             if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible fixture");
             var profile=new Profile{account="Campus",scope=new string('A',64)};
-            ReadCards(profile,Find(doc,TextType,Button,Tab),new DateTime(2026,12,21));
+            ReadCards(profile,Find(doc,TextType,Button,Tab,Link),new DateTime(2026,12,21));
             var list=ListScroll(doc,profile.cards);
             if(list==null)throw new Exception("no common list provider");
             var front=GetForegroundWindow();

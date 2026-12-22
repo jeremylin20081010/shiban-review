@@ -234,6 +234,7 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       '<div>置顶</div><button>3个内容</button><div>今天</div>'+
       '<button>12月来信，节日将至 阅读 3.0万 赞 5</button><button>校园简报 阅读 21 赞 1</button>'+
       '<div>昨天</div><button>往期通讯 阅读 88</button><button>同名 阅读 1</button><button>同名 阅读 2</button>'+
+      '<a href="https://mp.weixin.qq.com/s/public-article?sessionid=never" title="https://mp.weixin.qq.com/s/public-article?sessionid=never">档案简讯 阅读 3</a>'+
       '<button>发消息</button><div>没有更多了</div>';
     await execute('document.title="Shiban UIA fixture profile cards";document.body.innerHTML='+JSON.stringify('<input id="unchanged" value="typing"><div role="region" aria-label="public list" style="overflow-y:scroll;height:120px">'+profile+'<div style="height:1400px"></div></div>')+';document.getElementById("unchanged").focus()');
     const snapshot=JSON.parse(await read());
@@ -244,8 +245,9 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
     assert.equal(await execute('return document.activeElement.id==="unchanged"&&document.querySelector("[role=region]").scrollTop>0'),true);
     assert.equal(snapshot.skipped,3);
     assert.deepEqual(snapshot.cards.map(x=>[x.title,x.date]),[
-      ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"]
+      ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"],["档案简讯","2026-12-20"]
     ]);
+    assert.equal(snapshot.cards.at(-1).url,"https://mp.weixin.qq.com/s/public-article");
     for(const row of snapshot.cards){
       assert.deepEqual(Object.keys(row).sort(),["date","key","title","url"]);
       assert.match(row.key,/^[A-F0-9]{64}$/);
