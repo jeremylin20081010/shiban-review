@@ -169,7 +169,7 @@ async function fixture(){
       const source=queue.inspect(row,{account:"校园动态",url:row.url,date:row.date});
       if(source)queue.save({...q.results[0],title:row.title},source);
     };
-    window.setTimeout=(f,ms,...args)=>originalTimer(f,ms===1250?1:ms,...args);
+    window.setTimeout=(f,ms,...args)=>originalTimer(f,(ms===1250||ms===700)?1:ms,...args);
     const idle=async()=>{
       for(let i=0;i<90&&$("wxSearch").disabled;i++){
         await WxIndex.all();
@@ -199,6 +199,7 @@ async function fixture(){
       // Use the panel and actual queue in Chrome, with synthetic results only.
       document.body.dataset.fixture="waiting-native";
       const ask=WxDesktop.request,webQuery=WxBrowser.query,collect=WxBrowser.collect;
+      const allowHistory=WxDesktop.authorizeHistory,historyCall=WxDesktop.history,readHistory=WxHistory.run;
       const requests=[],inspected=[];
       let webCalls=0;
       try{
@@ -236,7 +237,34 @@ async function fixture(){
         check(requests.length===3&&webCalls===0&&paths.length===3&&$("wxNativeStatus").textContent.includes("模拟连接失败")&&
           $("wxPickLinks").hidden&&!$("wxAccounts").childElementCount&&$("wxArticles").options.length===1,
           "native failure left stale choices or contacted another source");
+        document.body.dataset.fixture="waiting-profile";
+        check($("wxHistorySource").options.length===1&&!$("wxHistoryStart").hidden,"history sources not reset");
+        const scope="A".repeat(64),key="B".repeat(64),title="活动日记",date="2026-01-10";
+        const ops=[],by="校园动态",permalink="https://mp.weixin.qq.com/s/native-history1";
+        let roundTrip;
+        WxDesktop.authorizeHistory=async()=>true;
+        WxDesktop.history=async msg=>{
+          ops.push(msg.op);
+          if(msg.op==="read")return {code:"history_article",scope,account:by,card:key,title,date,url:permalink,returned:true};
+          return {code:"history_page",scope,account:by,cards:[{key,title,date}],end:true};
+        };
+        WxBrowser.collect=async(row,queue)=>{
+          const source=queue.inspect(row,{url:row.url,title:row.title,date:row.date,account:row.account});
+          if(source)queue.save({...q.results[0],title:row.title},source);
+        };
+        WxHistory.run=async(job,options)=>{
+          await readHistory(job,options);
+          const value=WxLibrary.collection(job);
+          check(value.report.archive.templates===1&&value.report.archive.embeddedImages===2,"coverage report");
+          roundTrip=WxBrowser.reopen(JSON.stringify(value)).queue.results[0];
+        };
+        $("wxHistoryStart").click();await idle();
+        check(ops.join()==="begin,read,list"&&roundTrip?.source.url===permalink&&roundTrip.source.account===by&&
+          roundTrip.original.html===raw&&roundTrip.original.images.every(i=>i.dataUrl)&&
+          JSON.stringify(roundTrip.layout.capture.tree).includes("circle")&&$("wxArticles").options.length===1&&
+          !$("wxJson").disabled&&$("wxContinue").hidden&&webCalls===0,"history archive "+$("wxStatus").textContent);
       }finally{
+        WxDesktop.authorizeHistory=allowHistory;WxDesktop.history=historyCall;WxHistory.run=readHistory;
         WxDesktop.request=ask;WxBrowser.query=webQuery;WxBrowser.collect=collect;$("wxDesktop").open=false;
       }
       await WxIndex.clear();

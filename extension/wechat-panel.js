@@ -11,13 +11,15 @@
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
     $("wxRecovery").hidden=!retry||!bad||offline.checked;
   }
-  const lock=["wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
+  const lock=["wxHistoryStart","wxHistorySource","wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
     $("wxContinue").hidden=!!work||!job||job.done;
-    $("wxNative").disabled=$("wxWeb").disabled=!!work||offline.checked;
+    $("wxNative").disabled=$("wxWeb").disabled=$("wxHistoryStart").disabled=!!work||offline.checked;
+    $("wxHistoryStart").hidden=!$("wxDesktop").open;
+    $("wxStartJob").textContent=$("wxDesktop").open?"读取已勾选项":"批量读取";
     $("wxPickLinks").hidden=![...accountMap.values()].some(x=>x.a.rawLink);
     $("wxOverview").hidden=!job?.queue.results.length;
     if(job?.queue.results.length&&!work){
@@ -35,8 +37,12 @@
   }
   function detail(){
     if(!job)return "";
-    const s=job.queue.summary(),pages=job.pages.length;
+    const s=job.queue.summary(),pages=job.pages.length+(job.timeline&&!job.done?1:0);
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
+    if(job.timeline){
+      const r=job.timeline.report;
+      coverage.push("微信主页 · "+r.status+" · 已核对原文链接 "+r.resolved+" 条 · 跳过不明确卡片 "+r.skipped+" 张");
+    }
     const notes=coverage.concat(s.notes,s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
     $("wxReport").hidden=!notes.length;$("wxIssues").textContent=notes.join("\n");
     const templates=job.queue.results.filter(a=>a.layout?.capture?.tree).length;
@@ -95,6 +101,7 @@
     $("wxStats").textContent=stats.join(" · ");paper.parentElement.scrollTop=0;
   }
   function resetSearch(){
+    $("wxHistorySource").replaceChildren(new Option("当前微信主页",""));
     $("wxNativeStatus").textContent="";
     query="";next=retry=null;feedback("");$("wxOpenPage").textContent="打开搜索页";accountMap.clear();$("wxAccounts").replaceChildren();controls();
   }
@@ -185,17 +192,19 @@
       feedback([...messages,accountMap.size?"共 "+accountMap.size+" 个候选，请按来源勾选。":"当前来源没有匹配项。可导入订阅或补充微信原文链接。"].join(" "),!accountMap.size);
     },true);
   }
-  async function start(signal,resume){
+  async function start(signal,resume,history=false){
+    if(history&&offline.checked)throw Error("请关闭仅用本机缓存后读取微信历史。");
     const picked=[...accountMap.values()].filter(x=>x.box.checked);
     const accounts=picked.filter(x=>!x.a.rawLink).map(x=>({...x.a,feed:x.a.feed&&!offline.checked}));
     const manual=W.links($("wxLinks").value);
     for(const item of picked)if(item.a.rawLink)manual.push(item.a.seeds[0].url);
-    if(!resume&&!(accounts.length||manual.length))throw Error("请勾选公众号，或粘贴有效的微信文章链接。");
-    if(!resume&&$("wxLinks").value.trim()&&!manual.length)throw Error("未识别到有效微信原文链接。");
-    const batch=resume?job:W.batch(W.range($("wxStart").value,$("wxEnd").value),accounts,manual);
+    if(!resume&&!history&&!(accounts.length||manual.length))throw Error("请勾选公众号，或粘贴有效的微信文章链接。");
+    if(!resume&&!history&&$("wxLinks").value.trim()&&!manual.length)throw Error("未识别到有效微信原文链接。");
+    const batch=resume?job:W.batch(W.range($("wxStart").value,$("wxEnd").value),history?[]:accounts,history?[]:manual);
     if(!resume&&job&&(job.queue.results.length||!job.done)&&!confirm("开始新批次将替换当前结果和进度。继续吗？"))return;
     if(resume&&batch.offline!==offline.checked)throw Error("请恢复原批次的缓存选项，或新建批次。");
-    const images=!offline.checked&&await B.allowImages().catch(()=>false);
+    if(history)WxHistory.create(batch,$("wxHistorySource").value);
+    const images=batch.timeline?await WxDesktop.authorizeHistory():!offline.checked&&await B.allowImages().catch(()=>false);
     signal.throwIfAborted();
     if(!resume){
       job=batch;job.reused=0;job.offline=offline.checked;
@@ -211,7 +220,7 @@
       const saved=await I.cached(item);
       abort.throwIfAborted();
       if(saved&&(job.offline||!images||saved.original.images.every(x=>x.dataUrl))){
-        const source=q.inspect(item,{...saved.source,accountId:undefined});
+        const source=q.inspect(item,{...saved.source,title:saved.title,accountId:undefined});
         if(source){q.save(saved,{...saved.source,...source});job.reused++}
         return;
       }
@@ -221,7 +230,7 @@
       try{await B.collect(item,q,abort,images)}
       catch(e){
         if(!saved||abort.aborted||e.pause)throw e;
-        const source=q.inspect(item,{...saved.source,accountId:undefined});
+        const source=q.inspect(item,{...saved.source,title:saved.title,accountId:undefined});
         if(source){q.save(saved,{...saved.source,...source});job.reused++;q.notes.push(saved.title+" · 重新读取失败，已使用缓存。")}
         return;
       }
@@ -231,7 +240,14 @@
       }
     };
     controls();refresh("正在整理索引…");
-    await W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
+    const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
+    if(job.timeline){
+      await WxHistory.run(job,{W,signal,call:WxDesktop.history,update:refresh,drain});
+      const r=job.timeline.report;
+      refresh(r.status+"。"+(job.queue.results.length?"可下载合集 JSON 或导入拾版。":"未取得范围内的图文，请检查覆盖报告。"),!job.queue.results.length);
+      return;
+    }
+    await drain();
     refresh(job.queue.results.length?"已处理索引中的可用文章，覆盖情况见报告。":"此范围没有成功读取的原文。请核对来源覆盖日期和失败原因。",!job.queue.results.length);
   }
   function desktop(searching){
@@ -245,17 +261,20 @@
         if(searching&&(!key||offline.checked))throw Error("请关闭仅用本机缓存并填写关键词。");
         const data=await WxDesktop.request(searching?key:"",signal);
         signal.throwIfAborted();
-        if(!searching){status.textContent="助手已连接 · 搜索适配 2。尚未访问微信窗口。";return}
+        if(!searching){status.textContent=data?.history?"助手已连接 · 支持主页历史。尚未访问微信窗口。":"助手已连接 · 仅支持搜索。要读取历史，请更新 Windows 助手。";return}
         let library=[],cacheNote="";
         if(data.names.length){
           try{library=await I.all()}
           catch{cacheNote=" 本机索引暂不可用，仍可选择本次返回的原文。"}
         }
         signal.throwIfAborted();
+        const source=$("wxHistorySource");
+        for(const name of data.names)source.add(new Option("搜索结果 · "+name,name));
+        if(data.names.length===1)source.value=data.names[0];
         const candidates=WxDesktop.candidates(data,library);
         displayAccounts(candidates);
         status.textContent="微信返回 "+data.names.length+" 个账号候选、"+data.links.length+" 条公开原文链接。"+
-          (data.links.length?"勾选后点「批量读取」，将从微信原文核对日期和署名。":"微信仅提供账号名。可勾选同名索引，若暂无链接，可点「搜公众号」查公开目录或补充原文链接。")+cacheNote;
+          (data.names.length?"请选择「历史来源」，设好日期点「读取微信历史」。":"勾选原文后点「读取已勾选项」，将核对日期和署名。")+cacheNote;
       }catch(e){
         status.classList.add("wxError");
         status.textContent=signal.aborted?"已取消。":e.message;
@@ -322,6 +341,8 @@
   on("wxOpenPage",()=>search(false,"open"));
   on("wxReadPage",()=>search(false,"read"));
   on("wxSearch",()=>search(false));on("wxMore",()=>search(true));
+  $("wxDesktop").addEventListener("toggle",controls);
+  on("wxHistoryStart",()=>action(signal=>start(signal,false,true)));
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));
   on("wxPause",()=>work?.abort());
@@ -338,6 +359,7 @@
   on("wxZip",()=>action(async signal=>{
     if(!job?.queue.results.length)throw Error("请先读取至少一篇正文。");
     const archive=new JSZip();
+    archive.file("report.json",JSON.stringify(W.report(job),null,2));
     job.queue.results.forEach((a,i)=>{
       const name=String(i+1).padStart(4,"0")+".json";
       archive.file(name,ArticleIO.file(a));

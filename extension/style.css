@@ -245,6 +245,10 @@ dialog.feature{max-height:91dvh;width:min(548px,95vw);overflow:auto;scrollbar-wi
 #wxDesktop{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 #wxDesktop[open]{background:var(--tint)}
 #wxDesktop .wxRow{margin:8px 0}
+#wxHistoryPanel{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+#wxHistoryPanel label{font-weight:600}
+#wxHistorySource{width:100%;margin:4px 0;max-width:100%}
+#wxHistoryStart:not([hidden])+#wxStartJob{background:white;border:1px solid var(--line);color:var(--ink);box-shadow:none}
 #wxDesktop label{display:block;font-size:12px}
 #wxDesktop #wxExtensionId{font:12px/1.5 Consolas,monospace;width:100%;user-select:all}
 #wxDesktop #wxNativeStatus:not(:empty){font-weight:600;color:#23634b;margin-top:8px}
