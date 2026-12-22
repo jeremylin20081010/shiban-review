@@ -228,6 +228,17 @@ async function fixture(){
           !$("wxPickLinks").hidden&&$("wxAccounts").textContent.includes("独立搜索原文"),"native candidates "+$("wxNativeStatus").textContent);
         rows[0].click();
         check(rows[0].checked&&$("wxHistorySource").value===account,"name-only account not selectable");
+        WxDesktop.authorizeHistory=async()=>true;
+        let passiveCalls=0;
+        WxDesktop.history=async msg=>{
+          passiveCalls++;
+          check(msg.account===account&&!msg.op,"wrong passive account");
+          return {code:"history_page",scope:"C".repeat(64),account,cards:[
+            {key:"D".repeat(64),date:"2026-01-10",title:"学校简报",url:""}],end:false};
+        };
+        $("wxStartJob").click();await idle();
+        check(passiveCalls===1&&$("wxIssues").textContent.includes("缺链接 1 篇")&&
+          !$("wxAccounts").querySelector("input").disabled&&webCalls===0,"missing link handling "+$("wxStatus").textContent);
         rows[0].click();
         $("wxPickLinks").click();
         check(!rows[0].checked&&rows[1].checked&&rows[2].checked,"native selection");

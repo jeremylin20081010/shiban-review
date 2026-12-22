@@ -5,7 +5,11 @@ const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
   const src=["Host.cs","Search.cs","History.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
   assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
-  assert.doesNotMatch(src,/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
+  // The installer writes its own NativeMessagingHosts registry value once.
+  // Disallow all UIA writes, including another SetValue anywhere else.
+  const registration='entry.SetValue("",Manifest,RegistryValueKind.String);';
+  assert.equal(src.split(registration).length,2);
+  assert.doesNotMatch(src.replace(registration,""),/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
   // The sole child process belongs to the installer's explicit self-test,
   // targets only its verified, fixed installation and receives a ping.
   const verify=src.slice(src.indexOf("internal static void Verify("),src.indexOf("static void Setup("));
