@@ -82,6 +82,26 @@ class Tests {
         const string home="weixin://resourceid/Search/app.html?isHomePage=1&lang=zh_CN&query=";
         const string names="全部 视频号 文章 表情 公众号 小程序 朋友圈";
         const string input="weixin-search-input";
+        Check(Search.TrustedWebArea("Chrome","RootWebArea",home));
+        Check(!Search.TrustedWebArea("Chrome","RootWebArea","weixin://resourceid/Chat/app.html"));
+        Check(!Search.TrustedWebArea("Chrome","toolbar",home));
+        Check(!Search.TrustedWebArea("Win32","RootWebArea",home));
+        Check(Search.EmbeddedField("RootWebArea",home,"搜一搜",input,"展开更多 清空 "+names,"搜索",true));
+        Check(!Search.EmbeddedField("RootWebArea",home,"搜一搜",input,"发送消息 "+names,"搜索",true));
+        Check(!Search.EmbeddedField("RootWebArea","","搜一搜",input,"展开更多 清空 "+names,"搜索",true));
+        int probes=0,waits=0;
+        var expected=new Search.Panel();
+        Check(Search.AwaitPage(()=>{
+            probes++;
+            if(probes==1)throw new Stop("document");
+            if(probes==2)throw new Stop("document_hidden");
+            return expected;
+        },ms=>{waits++;})==expected&&probes==3&&waits==2);
+        foreach(string reason in new[]{"document","busy","changed","multiple","documents","buttons","field_type","occupied"}){
+            probes=0;
+            try{Search.AwaitPage(()=>{probes++;throw new Stop(reason);},ms=>{});throw new Exception("expected failure");}
+            catch(Stop ex){Check(ex.Message==reason&&probes==(reason=="document"?6:1));}
+        }
         Check(Search.EmbeddedField("RootWebArea",home,"搜一搜",input,names,"搜索",true));
         Check(Search.EmbeddedField("RootWebArea",home,"搜一搜",input,names.Replace(" ","  "),"搜索",true));
         Check(!Search.EmbeddedField("RootWebArea",home,"搜一搜","address",names,"搜索",true));
@@ -119,6 +139,9 @@ namespace Shiban {
         internal static void CheckProfileFixture(IntPtr handle){
             var doc=SingleVisible(Find(ui.ElementFromHandle(handle),Document),"documents");
             if(doc==null)throw new Exception("missing fixture");
+            bool hidden=false;
+            var raw=WebArea(ui.ElementFromHandle(handle),ref hidden);
+            if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible document");
             var profile=new Profile{account="Campus",scope=new string('A',64)};
             ReadCards(profile,Find(doc,TextType,Button,Tab),new DateTime(2026,12,21));
             var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(profile.Page());

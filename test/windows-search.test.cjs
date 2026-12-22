@@ -60,7 +60,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
@@ -250,7 +250,7 @@ test("window check never sends a keyword or executes search, and explains old he
   assert.match(await D.inspect(new AbortController().signal),/首页/);
   assert.deepEqual(sent,{version:1,revision:2,command:"inspect"});
   assert.throws(()=>D.parse({version:1,code:"request"},"",true),/WX-19/);
-  for(const code of ["document","documents","identity","field","fields","buttons","no_submit","value","read_only","provider"])
+  for(const code of ["document","document_hidden","results_missing","documents","identity","field","fields","buttons","no_submit","value","read_only","provider"])
     assert.throws(()=>D.parse({version:1,revision:2,code},"",true),/WX-\d+/);
 });
 
@@ -272,6 +272,9 @@ test("native profile reader checks capability and sends only the selected public
     postMessage(msg){sent.push(msg);callback(reply)}
   })}});
   assert.deepEqual(await D.request("",signal),{history:true});
+  assert.deepEqual(D.parse({...reply,searchProbe:1},""),{history:true,searchProbe:true});
+  assert.throws(()=>D.parse({...reply,code:"document_hidden"},"北京大学"),/WX-21B/);
+  assert.throws(()=>D.parse({...reply,code:"results_missing"},"北京大学"),/WX-21C/);
   const choice={op:"read",account:"校园动态",scope:"A".repeat(64),card:"B".repeat(64)};
   reply={version:1,revision:2,code:"history_article"};
   assert.equal(await D.history({...choice,unrelated:"private"},signal),reply);

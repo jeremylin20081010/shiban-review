@@ -15,6 +15,7 @@ namespace Shiban {
     static partial class Search {
         delegate bool EnumProc(IntPtr hwnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd,EnumProc proc,IntPtr data);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -136,6 +137,9 @@ namespace Shiban {
             if(!SearchLabel(hint)&&!SearchLabel(label)&&!SearchResource(address)&&!strong)return false;
             if(String.IsNullOrWhiteSpace(label)||SearchLabel(label))return true;
             if(!home||!strong||label.Length>180)return false;
+            // Focusing the blank field prepends two history controls to the
+            // accessible name. Only allow that exact pair on the search resource.
+            if(SearchResource(address))label=Regex.Replace(label.Trim(),@"^展开更多\s+清空\s+","");
             var words=Regex.Split(label.Trim(),@"\s+");
             if(words.Length<4||words.Length>20||!Is(words[0],"全部","综合"))return false;
             return Is("文章",words)&&Is("公众号",words)&&!Regex.IsMatch(label,@"聊天|消息|联系人|输入网址");
@@ -175,6 +179,7 @@ namespace Shiban {
         }
         static IUIAutomationElement SingleVisible(IUIAutomationElementArray items,string error){
             IUIAutomationElement selected=null;
+            if(items==null)return null;
             if(items.Length>32)throw new Stop(error);
             for(int i=0;i<items.Length;i++){
                 var item=items.GetElement(i);
@@ -184,19 +189,78 @@ namespace Shiban {
             }
             return selected;
         }
+        // A Chromium host can expose its page only in the raw UIA tree or on
+        // a renderer child HWND. Never look for an edit box on the host window.
+        internal static bool TrustedWebArea(string framework,string id,string address){
+            return Is(framework,"Chrome")&&id=="RootWebArea"&&
+                (SearchResource(address)||ProfileKey(address)!=""||PublicLink(address)!="");
+        }
+        static bool Renderer(IntPtr parent,int pid,IntPtr child){
+            if(!IsWindowVisible(child)||GetAncestor(child,2)!=parent)return false;
+            int owner;GetWindowThreadProcessId(child,out owner);
+            if(owner!=pid)return false;
+            var cls=new StringBuilder(96);GetClassName(child,cls,cls.Capacity);
+            return cls.ToString()=="Chrome_RenderWidgetHostHWND";
+        }
+        static IUIAutomationElement WebArea(IUIAutomationElement root,ref bool hidden){
+            var filter=ui.CreateOrCondition(ui.CreatePropertyCondition(Control,Document),
+                ui.CreatePropertyCondition(30011,"RootWebArea"));
+            var request=ui.CreateCacheRequest();
+            request.TreeFilter=ui.RawViewCondition;
+            request.TreeScope=(TreeScope)1;
+            request.AddProperty(Control);
+            var pages=root.FindAllBuildCache((TreeScope)7,filter,request);
+            if(pages==null)return null;
+            if(pages.Length>32)throw new Stop("documents");
+            IUIAutomationElement page=null;
+            for(int i=0;i<pages.Length;i++){
+                var item=pages.GetElement(i);
+                if(Truth(item.CurrentIsOffscreen)){hidden=true;continue;}
+                if(item.CurrentControlType!=Document&&
+                    !TrustedWebArea(item.CurrentFrameworkId,item.CurrentAutomationId,DocumentAddress(item)))continue;
+                if(page!=null&&!Truth(ui.CompareElements(page,item)))throw new Stop("documents");
+                page=item;
+            }
+            return page;
+        }
+        static IUIAutomationElement WebDocument(IntPtr hwnd,int pid,IUIAutomationElement root){
+            var docs=Find(root,Document);
+            var direct=SingleVisible(docs,"documents");
+            if(direct!=null)return direct;
+            bool hidden=docs!=null&&docs.Length!=0;
+            var page=WebArea(root,ref hidden);
+            if(page!=null)return page;
+            var children=new List<IntPtr>();
+            EnumChildWindows(hwnd,(h,d)=>{
+                if(Renderer(hwnd,pid,h))children.Add(h);
+                return children.Count<=8;
+            },IntPtr.Zero);
+            if(children.Count>8)throw new Stop("documents");
+            foreach(var h in children){
+                if(!Renderer(hwnd,pid,h))throw new Stop("changed");
+                var child=WebArea(ui.ElementFromHandle(h),ref hidden);
+                if(child==null)continue;
+                // A separate renderer must prove its identity with an exact
+                // internal resource or public article URL, even for Document.
+                if(!TrustedWebArea(child.CurrentFrameworkId,child.CurrentAutomationId,DocumentAddress(child)))continue;
+                if(page!=null&&!Truth(ui.CompareElements(page,child)))throw new Stop("documents");
+                page=child;
+            }
+            if(page==null&&hidden)throw new Stop("document_hidden");
+            return page;
+        }
         static bool SearchButton(string label){
             return Is(label,"搜索","搜一搜","微信搜一搜","搜尋","Search","WeChat Search");
         }
         internal static Panel Identify(IntPtr hwnd,int pid){
             var root=ui.ElementFromHandle(hwnd);
             bool dedicatedWindow=Dedicated(Caption(hwnd));
-            var docs=Find(root,Document);
-            var doc=SingleVisible(docs,"documents");
+            var doc=WebDocument(hwnd,pid,root);
             bool document=doc!=null;
             if(!document){
                 // A provider may expose a standalone pane instead of a document.
                 // Never search a generic WeChat window for a textbox.
-                if(!dedicatedWindow||docs.Length!=0)throw new Stop("document");
+                if(!dedicatedWindow)throw new Stop("document");
                 doc=root;
             }
             string docTitle=document?Label(doc):"";
@@ -266,21 +330,38 @@ namespace Shiban {
             return new Panel{handle=hwnd,pid=pid,doc=doc,edit=edit,value=value,discovery=discovery,
                 embedded=embedded,resultQuery=query,hasCategories=accounts&&articles,submit=submit,invoke=invoke};
         }
+        // Do not retry setting a value or invoking search. Only the initial
+        // read-only selection may wait for the accessibility tree to appear.
+        internal static Panel AwaitPage(Func<Panel> probe,Action<int> delay){
+            var timer=Stopwatch.StartNew();
+            int[] waits={120,240,420,650,850};
+            for(int attempt=0;;attempt++){
+                try{return probe();}
+                catch(Stop ex){
+                    if(!Is(ex.Message,"document","document_hidden","field")||attempt>=waits.Length||
+                       timer.ElapsedMilliseconds+waits[attempt]>3000)throw;
+                    delay(waits[attempt]);
+                }
+            }
+        }
         static Panel Select(){
-            var windows=new List<IntPtr>();
+            var windows=new Dictionary<IntPtr,int>();
             EnumWindows((h,d)=>{
                 int pid;
-                try{if(Candidate(h,out pid))windows.Add(h);}catch{}
+                try{if(Candidate(h,out pid))windows.Add(h,pid);}catch{}
                 return true;
             },IntPtr.Zero);
             if(windows.Count==0)throw new Stop("closed");
+            return AwaitPage(()=>SelectOnce(windows),Thread.Sleep);
+        }
+        static Panel SelectOnce(Dictionary<IntPtr,int> windows){
             Panel chosen=null;
             string failure="document";
             int best=-1;
-            string[] reasons={"document","framework","identity","field","field_type","value","documents","fields","buttons","provider"};
-            foreach(var hwnd in windows){
+            string[] reasons={"document","document_hidden","framework","identity","field","field_type","value","documents","fields","buttons","provider"};
+            foreach(var hwnd in windows.Keys){
                 int pid;
-                if(!Candidate(hwnd,out pid))continue;
+                if(!Candidate(hwnd,out pid)||pid!=windows[hwnd])throw new Stop("changed");
                 Panel panel;
                 try{panel=Identify(hwnd,pid);}
                 catch(Stop ex){
@@ -298,9 +379,11 @@ namespace Shiban {
         internal static string Inspect(){
             Initialize();
             var p=Select();
+            if(p.embedded&&!p.discovery&&p.resultQuery.Length>0&&p.MatchesResults(p.value.CurrentValue))
+                return "results_ready";
             if(Truth(p.value.CurrentIsReadOnly))throw new Stop("read_only");
             if(!p.CanSubmit())throw new Stop("no_submit");
-            return p.discovery?"home_ready":p.embedded&&p.resultQuery.Length>0?"results_ready":"search_ready";
+            return p.discovery?"home_ready":"search_ready";
         }
 
         internal static string PublicLink(string text){
@@ -393,7 +476,8 @@ namespace Shiban {
                 // only when the results and the unchanged query both match.
                 try{current=Identify(p.handle,p.pid);}
                 catch(Stop ex){
-                    if(!same&&retry<6&&Is(ex.Message,"document","field","identity")){last="";continue;}
+                    if(!same&&retry<6&&Is(ex.Message,"document","document_hidden","field","identity")){last="";continue;}
+                    if(!same&&Is(ex.Message,"document","document_hidden"))throw new Stop("results_missing");
                     throw;
                 }
                 current.Guard();

@@ -18,7 +18,9 @@ const WxDesktop=(()=>{
     history_article_missing:"WX-49 · 未读到公开原文地址。请通过文章署名返回原主页，再点继续。",
     history_limit:"WX-50 · 主页单页内容过多，已保留已读图文。可拆分时间范围。",
     closed:"WX-20 · 未找到独立搜一搜窗口。请保持窗口未最小化，再切回拾版。",
-    document:"WX-21 · 发现微信窗口，但它没有提供可识别的搜索页面。请等待页面加载后再试。",
+    document:"WX-21 · 微信未提供可读取的网页。请在独立搜一搜里点一下中间的搜索框，保持窗口未最小化，切回拾版点「检测搜索窗口」。",
+    document_hidden:"WX-21B · 微信只提供了不可见页面。请让独立搜一搜窗口露出一部分，切回拾版后重试。",
+    results_missing:"WX-21C · 已提交搜索，未读到结果页。请保留结果，在拾版用相同关键词再试，助手会优先试读现有结果。",
     documents:"WX-22 · 同一窗口有多个可见页面，无法安全确定搜索范围。",
     framework:"WX-23 · 此微信版本的页面控件类型暂不支持。",
     identity:"WX-24 · 未能确认这是独立的搜一搜页面。不会在普通微信窗口里输入。",
@@ -51,7 +53,7 @@ const WxDesktop=(()=>{
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
       throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
-    if(!word&&reply.code==="connected")return reply.history===1?{history:true}:true;
+    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{})}:true;
     if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
     if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&

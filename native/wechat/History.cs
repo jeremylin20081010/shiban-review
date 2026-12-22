@@ -82,7 +82,12 @@ namespace Shiban {
         }
         static IUIAutomationElement CurrentDoc(Panel p){
             p.Guard();
-            var doc=SingleVisible(Find(ui.ElementFromHandle(p.handle),Document),"documents");
+            IUIAutomationElement doc;
+            try{doc=WebDocument(p.handle,p.pid,ui.ElementFromHandle(p.handle));}
+            catch(Stop ex){
+                if(ex.Message=="document_hidden")throw new Stop("history_page_missing");
+                throw;
+            }
             if(doc==null||!Is(doc.CurrentFrameworkId,"Chrome")||doc.CurrentAutomationId!="RootWebArea")
                 throw new Stop("history_page_missing");
             return doc;

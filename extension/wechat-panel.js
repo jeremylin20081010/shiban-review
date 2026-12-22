@@ -261,7 +261,12 @@
         if(searching&&(!key||offline.checked))throw Error("请关闭仅用本机缓存并填写关键词。");
         const data=await WxDesktop.request(searching?key:"",signal);
         signal.throwIfAborted();
-        if(!searching){status.textContent=data?.history?"助手已连接 · 支持主页历史。尚未访问微信窗口。":"助手已连接 · 仅支持搜索。要读取历史，请更新 Windows 助手。";return}
+        if(!searching){
+          status.textContent=data?.searchProbe?"助手已连接 · 支持主页历史 · 窗口识别增强版。尚未访问微信窗口。":
+            data?.history?"助手已连接 · 支持主页历史。遇到 WX-21 请单独更新 Windows 助手。":
+            "助手已连接 · 仅支持搜索。要读取历史，请更新 Windows 助手。";
+          return;
+        }
         let library=[],cacheNote="";
         if(data.names.length){
           try{library=await I.all()}
