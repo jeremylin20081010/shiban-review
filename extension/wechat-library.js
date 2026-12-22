@@ -168,7 +168,7 @@ const WxLibrary=(()=>{
       linkedImages:articles.reduce((n,a)=>n+(a.original?.images||[]).filter(x=>!x.dataUrl).length,0)
     };
     const unfinishedAccounts=job.pages.map(a=>a.name);
-    if(job.timeline&&!job.done)unfinishedAccounts.push(job.timeline.name||"当前微信主页");
+    if(job.timeline&&!job.done)unfinishedAccounts.push(...job.timeline.accounts.slice(job.timeline.next).map(t=>t.name||"当前微信页面"));
     return {...job.queue.summary(),history:job.history||[],archive,unfinishedAccounts,
       overview:overview(job.queue.results)};
   }

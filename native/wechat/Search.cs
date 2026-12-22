@@ -10,8 +10,8 @@ using ShibanUIA;
 namespace Shiban {
     sealed class Stop:Exception { public Stop(string code):base(code){} }
 
-    // Only operate on an already open, inactive, public search document.
-    // A separate, explicit history request may open a verified public account.
+    // Passive reader. A public page must already be open. Never enter a
+    // query, navigate through WeChat, scroll or activate any window.
     static partial class Search {
         delegate bool EnumProc(IntPtr hwnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
@@ -156,16 +156,11 @@ namespace Shiban {
                 return !discovery&&(embedded?String.Equals(resultQuery,keyword,StringComparison.Ordinal):hasCategories);
             }
             internal bool CanSubmit(){return !Truth(value.CurrentIsReadOnly)&&invoke!=null;}
-            internal string Target(){
-                var key=new StringBuilder().Append(pid).Append(":").Append(handle.ToInt64());
-                var sequence=edit.GetRuntimeId();
-                if(sequence==null||sequence.Length==0)throw new Stop("changed");
-                foreach(var n in sequence)key.Append(":").Append(n);
-                return key.ToString();
-            }
             internal void Guard(){
                 int now;
-                if(!Candidate(handle,out now)||now!=pid||Foreground(handle)||Truth(ui.AutoSetFocus))throw new Stop("busy");
+                if(!Candidate(handle,out now)||now!=pid)throw new Stop("changed");
+                if(Truth(ui.AutoSetFocus))throw new Stop("focus");
+                if(Foreground(handle))throw new Stop("busy");
             }
             internal void Check(bool verifyButton=false){
                 Guard();
@@ -173,7 +168,6 @@ namespace Shiban {
                 if(embedded!=next.embedded||resultQuery!=next.resultQuery||
                    !Truth(ui.CompareElements(doc,next.doc))||!Truth(ui.CompareElements(edit,next.edit))||
                    (verifyButton&&(!next.CanSubmit()||!Truth(ui.CompareElements(submit,next.submit)))))throw new Stop("changed");
-                if(Truth(edit.CurrentHasKeyboardFocus))throw new Stop("busy");
                 Guard();
             }
         }
@@ -382,8 +376,6 @@ namespace Shiban {
             var p=Select();
             if(p.embedded&&!p.discovery&&p.resultQuery.Length>0&&p.MatchesResults(p.value.CurrentValue))
                 return "results_ready";
-            if(Truth(p.value.CurrentIsReadOnly))throw new Stop("read_only");
-            if(!p.CanSubmit())throw new Stop("no_submit");
             return p.discovery?"home_ready":"search_ready";
         }
 
@@ -415,7 +407,6 @@ namespace Shiban {
             public int version=1;
             public int revision=2;
             public string code="ok";
-            public string target;
             public List<string> titles=new List<string>();
             public List<string> links=new List<string>();
             public List<string> accounts=new List<string>();
@@ -441,77 +432,25 @@ namespace Shiban {
             }
             return output;
         }
-        internal static void Permission(string current,string keyword,bool canSubmit,bool own=false){
-            if(current==keyword)return;
-            if(!String.IsNullOrEmpty(current)&&!own)throw new Stop("occupied");
-            if(!canSubmit)throw new Stop("no_submit");
+        internal static void RequireResult(Panel p,string word,string current){
+            if(!p.embedded||!p.MatchesResults(word)||current!=word)throw new Stop("no_results_page");
         }
-        internal static Results Run(string word,string previous,string previousTarget){
+        internal static Results Run(string word){
             Initialize();
             var p=Select();
-            string old=p.value.CurrentValue;
-            string target=p.Target();
-            bool own=target==previousTarget&&old==previous;
-            if(old!=word&&Truth(p.value.CurrentIsReadOnly))throw new Stop("read_only");
-            Permission(old,word,p.CanSubmit(),own);
-            bool same=word==old;
-            var before=(!same&&!p.discovery&&!p.embedded)?Read(p,word):new Results();
-            if(!same){
-                p.Check(true);
-                if(p.value.CurrentValue!=old||p.Target()!=target||!Available(p.submit))throw new Stop("changed");
-                p.Guard();
-                p.value.SetValue(word);
-                p.Check(true);
-                if(p.value.CurrentValue!=word||!Available(p.submit)||!SearchButton(Label(p.submit)))throw new Stop("changed");
-                p.Guard();
-                p.invoke.Invoke();
-            }
+            RequireResult(p,word,p.value.CurrentValue);
             string last="";
-            bool rebound=false;
-            for(int retry=0;retry<12;retry++){
-                Thread.Sleep(400);
+            for(int i=0;i<6;i++){
                 p.Guard();
-                Panel current;
-                // After a real submission the home document can be replaced.
-                // Reacquire only for reading, only in the same window, and
-                // only when the results and the unchanged query both match.
-                try{current=Identify(p.handle,p.pid);}
-                catch(Stop ex){
-                    if(!same&&retry<6&&Is(ex.Message,"document","document_hidden","field","identity")){last="";continue;}
-                    if(!same&&Is(ex.Message,"document","document_hidden"))throw new Stop("results_missing");
-                    throw;
-                }
-                current.Guard();
-                if(Truth(current.edit.CurrentHasKeyboardFocus))throw new Stop("busy");
-                if(current.value.CurrentValue!=word)throw new Stop("changed");
-                if(p.embedded&&!current.embedded)throw new Stop("changed");
-                // A typed query alone is not a result: wait for the public
-                // document title to follow it. Never collect suggestion cards.
-                if(current.embedded&&!current.MatchesResults(word)){last="";continue;}
-                string nextTarget=current.Target();
-                if(nextTarget!=target||!Truth(ui.CompareElements(p.doc,current.doc))){
-                    if(same||rebound||!current.MatchesResults(word))throw new Stop("changed");
-                    rebound=true;target=nextTarget;last="";
-                }
-                p=current;
-                if(p.discovery){last="";continue;}
                 var output=Read(p,word);
-                if(!same){
-                    for(int i=output.links.Count-1;i>=0;i--)if(before.links.Contains(output.links[i])){
-                        output.links.RemoveAt(i);output.titles.RemoveAt(i);
-                    }
-                    output.accounts.RemoveAll(x=>before.accounts.Contains(x));
-                }
-                if(output.links.Count+output.accounts.Count==0){last="";continue;}
-                string key=output.Signature();
-                if(last==key){
-                    p.Check();
-                    if(p.value.CurrentValue!=word||p.Target()!=target)throw new Stop("changed");
-                    // A pre-existing search that only got read is never ours.
-                    output.target=(!rebound&&(!same||own))?target:null;
-                    return output;
-                }
-                last=key;
+                p.Check();
+                RequireResult(p,word,p.value.CurrentValue);
+                if(output.links.Count+output.accounts.Count>0){
+                    string key=output.Signature();
+                    if(last==key)return output;
+                    last=key;
+                }else last="";
+                Thread.Sleep(330);
             }
             throw new Stop("empty");
         }

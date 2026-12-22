@@ -3,10 +3,8 @@
 // receives a native port. Never switch to a web provider on failure.
 const WxDesktop=(()=>{
   const host="com.shiban.wechat_search";
-  // Only replace a query written by this open panel, on the same UIA element.
-  let last=null;
-  const forget=()=>{last=null};
   const errors={
+    no_results_page:"WX-52 · 微信没有同词结果，未输入或提交。可用下方账号匹配公开订阅。",
     history_page_missing:"WX-41 · 请在微信独立窗口中打开目标公众号的主页，选「文章」，再切回拾版。",
     history_account:"WX-42 · 无法确认唯一的公众号入口。请在独立窗口点进目标主页，再继续。",
     history_changed:"WX-43 · 主页、文章或窗口已变化，请回到原公众号主页后继续。",
@@ -46,14 +44,15 @@ const WxDesktop=(()=>{
     if(reply.revision!==2&&(!word||["identity","field_type","unsupported","provider","changed"].includes(reply.code)))
       throw Error("WX-19 · 已连通旧版助手。请用新版安装包点「安装或更新」，再重新打开拾版。");
     if(inspect&&reply.code==="request")throw Error("WX-19 · 此助手不支持窗口检测。请下载新版助手，点「安装或更新」。");
-    if(Object.hasOwn(errors,reply.code))throw Error(errors[reply.code]);
+    if(word&&reply.code==="request")throw Error("WX-51 · 请更新到只读助手。旧版不会收到搜索指令。");
+    if(Object.hasOwn(errors,reply.code))throw Object.assign(Error(errors[reply.code]),{code:reply.code});
     if(inspect){
-      if(reply.code==="home_ready")return "已识别搜一搜首页。搜索框和提交按钮可用，未输入关键词。";
+      if(reply.code==="home_ready")return "已识别搜一搜首页。只读模式不会输入、提交或切换页面。";
       if(reply.code==="results_ready")return "已识别微信搜索结果页。可输入相同关键词试读，不会重复提交。";
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
       throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
-    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{})}:true;
+    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{}),...(reply.passive===1?{passive:true}:{})}:true;
     if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
     if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&
@@ -80,17 +79,17 @@ const WxDesktop=(()=>{
     if(/permission|nativeMessaging|user gesture/i.test(reason))return Error("WX-07 · 本机通信权限未生效。请重新加载拾版，关闭旧窗口，再点「检测连接」并允许权限。");
     return Error("WX-08 · 无法连接微信助手。请打开新版助手执行「检查安装」，再重试。");
   }
-  async function authorizeHistory(){
+  async function authorizeHistory(catalog=false,search=false){
     if(typeof chrome==="undefined"||!chrome.runtime?.id||!chrome.permissions?.request)throw Error("请使用 Windows 上的拾版 Chrome 扩展。");
-    const required={permissions:["nativeMessaging"],origins:WxArchive.hosts};
+    const required={permissions:["nativeMessaging"],origins:[...WxArchive.hosts,...(catalog?WxIndex.origins:[]),...(search?["https://www.sogou.com/*"]:[])]};
     if(await chrome.permissions.contains(required)||await chrome.permissions.request(required))return true;
     if(!await chrome.permissions.contains({permissions:required.permissions}))throw Error("WX-07 · 未授权本机通信。");
-    return false;
+    return chrome.permissions.contains({origins:WxArchive.hosts});
   }
   function historyReply(reply){
-    if(reply?.version!==1||reply?.revision!==2||reply.code==="request")throw Error("WX-40 · 请更新支持「微信主页历史」的 Windows 助手。");
-    if(Object.hasOwn(errors,reply.code))throw Error(errors[reply.code]);
-    if(!["history_page","history_article"].includes(reply.code))throw Error("WX-34 · 主页历史回复异常。");
+    if(reply?.version!==1||reply?.revision!==2||reply.code==="request")throw Error("WX-40 · 请安装新版只读助手。为避免抢前台，旧版操作已禁用。");
+    if(Object.hasOwn(errors,reply.code))throw Object.assign(Error(errors[reply.code]),{code:reply.code});
+    if(!["history_page","history_open"].includes(reply.code))throw Error("WX-34 · 主页历史回复异常。");
     return reply;
   }
   async function request(word,signal,inspect=false,browse=null){
@@ -125,11 +124,12 @@ const WxDesktop=(()=>{
           if(done)return;
           try{
             const value=browse?historyReply(reply):parse(reply,word,inspect);
-            if(word)last=typeof reply.target==="string"&&/^[0-9:-]{3,256}$/.test(reply.target)?{target:reply.target,previous:word}:null;
             finish(null,value);
           }catch(e){finish(e)}
         });
-        const payload=browse?{command:"history",op:browse.op,account:browse.account,scope:browse.scope,card:browse.card}:inspect?{command:"inspect"}:word?{command:"search",keyword:word,...last}:{command:"ping"};
+        // The old native host rejects these commands before touching WeChat.
+        const payload=browse?{command:"profile_snapshot",account:browse.account,scope:browse.scope}:
+          inspect?{command:"inspect"}:word?{command:"results_snapshot",keyword:word}:{command:"ping"};
         port.postMessage({version:1,revision:2,...payload});
       }catch(e){unavailable(e?.message)}
     });
@@ -140,14 +140,14 @@ const WxDesktop=(()=>{
     const rows=[];
     for(const name of names){
       const matches=accounts.filter(a=>WxLibrary.normalize(a.name)===WxLibrary.normalize(name));
-      if(matches.length)rows.push(...matches.map(a=>({...a,label:"微信同名 · "+a.label})));
-      else rows.push({id:"wx-name:"+name,name,label:"微信候选 · 本机暂无索引",seeds:[]});
+      rows.push({id:"wx-name:"+name,name,passive:true,label:matches.length?"微信候选 · 已有同名索引":"微信候选",
+        seeds:matches.flatMap(a=>a.seeds||[])});
     }
     for(const [i,url] of links.entries())rows.push({
       id:"wx-link:"+url,name:titles[i]||"公开原文 "+(i+1),label:"微信搜索 · 读原文核对账号和日期",rawLink:true,seeds:[{url}]
     });
     return rows;
   }
-  return {request,parse,candidates,forget,inspect:signal=>request("",signal,true),authorizeHistory,
+  return {request,parse,candidates,inspect:signal=>request("",signal,true),authorizeHistory,
     history:(payload,signal)=>request("",signal,false,payload)};
 })();

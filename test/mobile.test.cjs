@@ -224,8 +224,11 @@ async function fixture(){
         $("wxKeyword").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
         await idle();
         const rows=$("wxAccounts").querySelectorAll("input");
-        check(requests[1]===account&&rows.length===3&&rows[0].disabled&&
+        check(requests[1]===account&&rows.length===3&&!rows[0].disabled&&
           !$("wxPickLinks").hidden&&$("wxAccounts").textContent.includes("独立搜索原文"),"native candidates "+$("wxNativeStatus").textContent);
+        rows[0].click();
+        check(rows[0].checked&&$("wxHistorySource").value===account,"name-only account not selectable");
+        rows[0].click();
         $("wxPickLinks").click();
         check(!rows[0].checked&&rows[1].checked&&rows[2].checked,"native selection");
         $("wxStartJob").click();await idle();
@@ -240,16 +243,15 @@ async function fixture(){
         document.body.dataset.fixture="waiting-profile";
         check($("wxHistorySource").options.length===1&&!$("wxHistoryStart").hidden,"history sources not reset");
         const scope="A".repeat(64),key="B".repeat(64),title="活动日记",date="2026-01-10";
-        const ops=[],by="校园动态",permalink="https://mp.weixin.qq.com/s/native-history1";
+        const ops=[],by="单篇示例",permalink="https://mp.weixin.qq.com/s/native-history1";
         let roundTrip;
         WxDesktop.authorizeHistory=async()=>true;
         WxDesktop.history=async msg=>{
-          ops.push(msg.op);
-          if(msg.op==="read")return {code:"history_article",scope,account:by,card:key,title,date,url:permalink,returned:true};
-          return {code:"history_page",scope,account:by,cards:[{key,title,date}],end:true};
+          ops.push(Object.keys(msg).sort().join("-"));
+          return {code:"history_open",account:by,title,url:permalink};
         };
         WxBrowser.collect=async(row,queue)=>{
-          const source=queue.inspect(row,{url:row.url,title:row.title,date:row.date,account:row.account});
+          const source=queue.inspect(row,{url:row.url,title:row.title,date,account:row.account});
           if(source)queue.save({...q.results[0],title:row.title},source);
         };
         WxHistory.run=async(job,options)=>{
@@ -259,7 +261,7 @@ async function fixture(){
           roundTrip=WxBrowser.reopen(JSON.stringify(value)).queue.results[0];
         };
         $("wxHistoryStart").click();await idle();
-        check(ops.join()==="begin,read,list"&&roundTrip?.source.url===permalink&&roundTrip.source.account===by&&
+        check(ops.join()==="account-scope"&&roundTrip?.source.url===permalink&&roundTrip.source.account===by&&
           roundTrip.original.html===raw&&roundTrip.original.images.every(i=>i.dataUrl)&&
           JSON.stringify(roundTrip.layout.capture.tree).includes("circle")&&$("wxArticles").options.length===1&&
           !$("wxJson").disabled&&$("wxContinue").hidden&&webCalls===0,"history archive "+$("wxStatus").textContent);

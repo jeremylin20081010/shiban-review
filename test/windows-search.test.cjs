@@ -5,6 +5,7 @@ const cwd=path.resolve(__dirname,"../native/wechat");
 test("background helper uses a bounded public search scope, no global input or desktop capture",()=>{
   const src=["Host.cs","Search.cs","History.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
   assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
+  assert.doesNotMatch(src,/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
   // The sole child process belongs to the installer's explicit self-test,
   // targets only its verified, fixed installation and receives a ping.
   const verify=src.slice(src.indexOf("internal static void Verify("),src.indexOf("static void Setup("));
@@ -60,9 +61,9 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
-  assert.equal(JSON.parse(invoke("unknown").stdout.subarray(4)).code,"request");
+  for(const command of ["unknown","history","search"])assert.equal(JSON.parse(invoke(command).stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
   fs.renameSync(dll,dll+".missing");
   try{assert.match(check("a".repeat(32)).stdout,/WX-02/)}
@@ -91,11 +92,11 @@ test("Chrome asks on demand, sends only the keyword, filters returned links and 
   const D=desktop(chrome);
   assert.equal(sent.length,0);
   const response=await D.request("北京",new AbortController().signal);
-  assert.deepEqual(sent,[{version:1,revision:2,command:"search",keyword:"北京"}]);
+  assert.deepEqual(sent,[{version:1,revision:2,command:"results_snapshot",keyword:"北京"}]);
   assert.deepEqual(response,{names:["北京大学"],links:["https://mp.weixin.qq.com/s/test-post"],titles:[""]});
   assert.ok(disconnected);
   const choices=D.candidates(response,[{name:"北京大学",label:"本地订阅",feed:true,id:"gh_123"}]);
-  assert.equal(choices[0].id,"gh_123");
+  assert.equal(choices[0].passive,true);
   assert.equal(choices[1].rawLink,true);
   const job=W.batch(W.range("2026-01-01","2026-01-01"),[],response.links);
   assert.equal(job.queue.todo[0].account,"");
@@ -236,7 +237,7 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"]
     ]);
     for(const row of snapshot.cards){
-      assert.deepEqual(Object.keys(row).sort(),["date","key","title"]);
+      assert.deepEqual(Object.keys(row).sort(),["date","key","title","url"]);
       assert.match(row.key,/^[A-F0-9]{64}$/);
     }
   },{binary:process.env.SHIBAN_TEST_CHROME,args:["--force-renderer-accessibility"]},false);
@@ -276,9 +277,10 @@ test("native profile reader checks capability and sends only the selected public
   assert.throws(()=>D.parse({...reply,code:"document_hidden"},"北京大学"),/WX-21B/);
   assert.throws(()=>D.parse({...reply,code:"results_missing"},"北京大学"),/WX-21C/);
   const choice={op:"read",account:"校园动态",scope:"A".repeat(64),card:"B".repeat(64)};
-  reply={version:1,revision:2,code:"history_article"};
+  assert.deepEqual(D.parse({...reply,searchProbe:1,passive:1},""),{history:true,searchProbe:true,passive:true});
+  reply={version:1,revision:2,code:"history_open"};
   assert.equal(await D.history({...choice,unrelated:"private"},signal),reply);
-  assert.deepEqual(sent[1],{version:1,revision:2,command:"history",...choice});
+  assert.deepEqual(sent[1],{version:1,revision:2,command:"profile_snapshot",account:choice.account,scope:choice.scope});
   reply={version:1,revision:2,code:"request"};
   await assert.rejects(D.history(choice,signal),/WX-40/);
   reply.code="history_scroll";

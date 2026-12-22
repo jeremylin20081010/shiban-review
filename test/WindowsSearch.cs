@@ -2,10 +2,6 @@ using System;
 using Shiban;
 class Tests {
     static void Check(bool valid) {if(!valid)throw new Exception("check failed");}
-    static void Reject(string current,bool canSubmit,string code){
-        try{Search.Permission(current,"北京大学",canSubmit);}catch(Stop ex){Check(ex.Message==code);return;}
-        throw new Exception("unsafe input");
-    }
     // Probe only the read-only recognizer inside the hosted test browser.
     // Never call Run, change a field or activate a control.
     static void Fixture(int pid){
@@ -118,10 +114,12 @@ class Tests {
         Check(!page.MatchesResults("示例大学"));
         Check(Search.Account("示例大学 公众号 账号描述:","示例大学")=="示例大学");
         Check(Search.Account("示例大学 视频号 账号描述:","示例大学")=="");
-        Reject("另一个关键词",true,"occupied");
-        Reject("",false,"no_submit");
-        Search.Permission("", "北京大学",true);
-        Search.Permission("北京大学","北京大学",false);
+        try{Search.RequireResult(page,"示例大学","示例大学");throw new Exception("home accepted");}
+        catch(Stop ex){Check(ex.Message=="no_results_page");}
+        page.discovery=false;
+        Search.RequireResult(page,"示例大学","示例大学");
+        try{Search.RequireResult(page,"示例大学","其他");throw new Exception("wrong query accepted");}
+        catch(Stop ex){Check(ex.Message=="no_results_page");}
         Check(Search.Account("北京大学 微信号：PKU","北京")=="北京大学");
         Check(Search.Account("有人说北京大学","北京")=="");
         Check(Search.PublicLink("https://other.invalid/s/article1")=="");

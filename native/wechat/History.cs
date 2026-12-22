@@ -5,14 +5,13 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
 using ShibanUIA;
 
 namespace Shiban {
     static partial class Search {
         // Only a bound, inactive public profile and its own articles are
         // eligible. No general-purpose click, URL, keyboard or clipboard API.
-        const int TextType=50020,ScrollPattern=10004,ScrollItemPattern=10017;
+        const int TextType=50020;
         static string HashId(string s){
             using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s))).Replace("-","");
         }
@@ -57,7 +56,7 @@ namespace Shiban {
             return title;
         }
         internal sealed class Entry {
-            public string title,date,key;
+            public string title,date,key,url;
             internal IUIAutomationElement control;
             internal bool duplicate;
         }
@@ -96,16 +95,6 @@ namespace Shiban {
             var marker=ProfileKey(DocumentAddress(doc));
             return marker==""?"":HashId(p.pid+"|"+p.handle.ToInt64()+"|"+marker);
         }
-        static void InvokePublic(Panel p,IUIAutomationElement button,string label){
-            if(button==null||button.CurrentControlType!=Button||Label(button)!=label||
-               !Truth(button.CurrentIsEnabled)||Truth(button.CurrentIsPassword))throw new Stop("history_changed");
-            var action=Pattern(button,InvokePattern) as IUIAutomationInvokePattern;
-            if(action==null)throw new Stop("history_invoke");
-            p.Guard();
-            if(!Truth(ui.CompareElements(p.doc,CurrentDoc(p))))throw new Stop("history_changed");
-            p.Guard();
-            action.Invoke();
-        }
         static Profile Bound(Panel p,string account,string scope){
             var doc=CurrentDoc(p);
             var token=Scope(p,doc);
@@ -116,51 +105,6 @@ namespace Shiban {
                 throw new Stop("history_changed");
             p.doc=doc;
             return new Profile{window=p,account=name,scope=token};
-        }
-        static Profile Locate(string account,string scope,bool allowSearch){
-            var all=new List<IntPtr>();
-            EnumWindows((h,d)=>{int pid;try{if(Candidate(h,out pid))all.Add(h);}catch{}return true;},IntPtr.Zero);
-            Profile found=null;
-            foreach(var h in all){
-                int pid;
-                if(!Candidate(h,out pid)||Foreground(h))continue;
-                var p=new Panel{handle=h,pid=pid};
-                Profile match;
-                try{match=Bound(p,account,scope);}
-                catch(Stop ex){if(ex.Message=="history_page_missing"||ex.Message=="history_changed")continue;throw;}
-                if(found!=null)throw new Stop("multiple");
-                found=match;
-            }
-            if(found!=null)return found;
-            if(!allowSearch||String.IsNullOrEmpty(account))throw new Stop("history_page_missing");
-            var search=Select();
-            if(!search.embedded||!search.MatchesResults(search.value.CurrentValue))throw new Stop("history_account");
-            var buttons=Find(search.doc,Button);
-            IUIAutomationElement hit=null;
-            string title="";
-            for(int i=0;i<Math.Min(buttons.Length,200);i++){
-                var b=buttons.GetElement(i);
-                var label=Label(b);
-                if(Account(label,search.resultQuery)!=account||!Regex.IsMatch(label,@"\s公众号\s+账号描述[:：]"))continue;
-                if(hit!=null)throw new Stop("multiple");
-                hit=b;title=label;
-            }
-            if(hit==null)throw new Stop("history_account");
-            search.Check();
-            if(!search.MatchesResults(search.value.CurrentValue))throw new Stop("changed");
-            InvokePublic(search,hit,title);
-            return WaitProfile(search,account,"");
-        }
-        static Profile WaitProfile(Panel p,string account,string scope){
-            for(int i=0;i<20;i++){
-                Thread.Sleep(220);p.Guard();
-                try{
-                    var a=Bound(p,account,scope);
-                    if(Find(a.window.doc,Tab).Length>0)return a;
-                }catch(Stop ex){if(ex.Message!="history_page_missing")throw;}
-                catch(COMException){}
-            }
-            throw new Stop("history_return");
         }
         static Profile Scan(Profile a){
             a.Check();
@@ -197,119 +141,75 @@ namespace Shiban {
                     if(!seen[key].duplicate)a.ambiguous++;
                     seen[key].duplicate=true;a.ambiguous++;continue;
                 }
-                var item=new Entry{date=date,title=title,key=key,control=e};
+                var item=new Entry{date=date,title=title,key=key,control=e,url=CardAddress(e)};
                 seen.Add(key,item);a.cards.Add(item);
             }
             if(!section)throw new Stop("history_cards");
         }
-        // Loading older cards is strictly scoped to a verified profile.
-        // Where the provider lacks these patterns, let the user scroll.
-        static void Reveal(Profile a,IUIAutomationElement target,bool bottom){
-            a.Check();
-            var into=Pattern(target,ScrollItemPattern) as IUIAutomationScrollItemPattern;
-            if(into!=null){
-                a.window.Guard();into.ScrollIntoView();
-                Thread.Sleep(260);a.Check();
-                if(!bottom)return;
+        // Only read addresses exposed on the card or a single unambiguous
+        // descendant. Never invoke a card, tab, link, or byline.
+        static string CardAddress(IUIAutomationElement e){
+            string link=PublicLink(DocumentAddress(e));
+            if(link!="")return link;
+            var children=Find(e,Link);
+            if(children==null||children.Length>8)return "";
+            for(int i=0;i<children.Length;i++){
+                var next=PublicLink(DocumentAddress(children.GetElement(i)));
+                if(next=="")continue;
+                if(link!=""&&next!=link)return "";
+                link=next;
             }
-            var node=target;
-            for(int level=0;level<16&&node!=null;level++){
-                var scroll=Pattern(node,ScrollPattern) as IUIAutomationScrollPattern;
-                if(scroll!=null&&Truth(scroll.CurrentVerticallyScrollable)){
-                    a.Check();
-                    if(bottom)scroll.SetScrollPercent(-1,100);
-                    else{
-                        // The exact card is already bound. An unsupported
-                        // scroll provider must never lead to a coordinate click.
-                        return;
-                    }
-                    return;
-                }
-                if(Truth(ui.CompareElements(node,a.window.doc)))break;
-                node=ui.ControlViewWalker.GetParentElement(node);
-            }
-            if(bottom&&into==null)throw new Stop("history_scroll");
-        }
-        static object NextPage(Profile a){
-            if(a.cards.Count==0||a.end)return a.Page();
-            var last=a.cards[a.cards.Count-1];
-            Reveal(a,last.control,true);
-            for(int i=0;i<7;i++){
-                Thread.Sleep(480);
-                var next=Scan(Bound(a.window,a.account,a.scope));
-                if(next.end||next.cards.Count>a.cards.Count||
-                    (next.cards.Count>0&&next.cards[next.cards.Count-1].key!=last.key))return next.Page();
-            }
-            throw new Stop("history_scroll");
+            return link;
         }
         static IUIAutomationElement ById(IUIAutomationElement doc,string id){
             return doc.FindFirst(Desc,ui.CreatePropertyCondition(30011,id));
         }
-        static object OpenArticle(Profile a,string key){
-            var entry=a.cards.Find(c=>c.key==key&&!c.duplicate);
-            if(entry==null)throw new Stop("history_changed");
-            if(Truth(entry.control.CurrentIsOffscreen))Reveal(a,entry.control,false);
-            a.Check();
-            string name=Label(entry.control);
-            if(CardTitle(name)!=entry.title)throw new Stop("history_changed");
-            InvokePublic(a.window,entry.control,name);
-            var p=a.window;
-            for(int i=0;i<23;i++){
-                Thread.Sleep(240);p.Guard();
-                string url;
-                IUIAutomationElement doc,byline;
-                try{
-                    doc=CurrentDoc(p);
-                    url=PublicLink(DocumentAddress(doc));
-                    if(url=="")continue; // loading stub, verification screen or unsupported article
-                    var title=ById(doc,"activity-name");
-                    byline=ById(doc,"js_name");
-                    if(byline==null||title==null||Label(byline)==""||Label(title)=="")continue;
-                    if(Compact(Label(title))!=Compact(entry.title)||Label(byline)!=a.account)
-                        throw new Stop("history_mismatch");
-                }catch(Stop ex){if(ex.Message=="history_page_missing")continue;throw;}
-                catch(COMException){continue;}
-                p.doc=doc;
-                bool returned=false;
-                try{
-                    p.Guard();
-                    if(PublicLink(DocumentAddress(doc))!=url)throw new Stop("history_changed");
-                    InvokePublic(p,byline,a.account);
-                    WaitProfile(p,a.account,a.scope);returned=true;
-                }catch(Stop){}catch(COMException){}
-                return new{version=1,revision=2,code="history_article",scope=a.scope,account=a.account,
-                    card=entry.key,title=entry.title,date=entry.date,url=url,returned=returned};
-            }
-            throw new Stop("history_article_missing");
+        static object ReadOpenArticle(Panel p,IUIAutomationElement doc,string url,string expected){
+            var title=ById(doc,"activity-name");
+            var byline=ById(doc,"js_name");
+            if(title==null||byline==null)return null;
+            var name=Label(byline);
+            var headline=Regex.Replace(Label(title),@"\s+"," ").Trim();
+            if(name.Length==0||name.Length>128||headline.Length==0||headline.Length>512||
+                !String.IsNullOrEmpty(expected)&&name!=expected)return null;
+            p.Guard();
+            var current=CurrentDoc(p);
+            if(!Truth(ui.CompareElements(doc,current))||PublicLink(DocumentAddress(current))!=url||
+                Label(byline)!=name)throw new Stop("history_changed");
+            return new{version=1,revision=2,code="history_open",account=name,title=headline,url=url};
         }
-        internal static object History(string op,string account,string scope,string card){
-            if(!Is(op,"begin","list","more","read")||(account??"").Length>128||
-               (op!="begin"&&!Regex.IsMatch(scope??"",@"\A[A-F0-9]{64}\z"))||
-               (op=="read"&&!Regex.IsMatch(card??"",@"\A[A-F0-9]{64}\z")))throw new Stop("request");
+        internal static object History(string account,string scope){
+            if((account??"").Length>128||(!String.IsNullOrEmpty(scope)&&
+                !Regex.IsMatch(scope,@"\A[A-F0-9]{64}\z")))throw new Stop("request");
             Initialize();
-            var a=Locate(account,op=="begin"?"":scope,op=="begin");
-            if(op=="begin"){
-                var tabs=Find(a.window.doc,Tab);
-                for(int i=0;i<tabs.Length;i++){
-                    var t=tabs.GetElement(i);
-                    if(Label(t)!="文章"||!Available(t))continue;
-                    var sel=Pattern(t,10010) as IUIAutomationSelectionItemPattern;
-                    if(sel!=null&&!Truth(sel.CurrentIsSelected)){
-                        a.Check();sel.Select();Thread.Sleep(550);
+            var windows=new List<IntPtr>();
+            EnumWindows((h,d)=>{int pid;try{if(Candidate(h,out pid))windows.Add(h);}catch{}return true;},IntPtr.Zero);
+            object found=null;
+            foreach(var h in windows){
+                int pid;
+                if(!Candidate(h,out pid)||Foreground(h))continue;
+                var p=new Panel{handle=h,pid=pid};
+                object page=null;
+                try{
+                    var doc=CurrentDoc(p);
+                    var address=DocumentAddress(doc);
+                    if(ProfileKey(address)!=""){
+                        var profile=Bound(p,account,scope);
+                        page=Scan(profile).Page();
+                    }else if(String.IsNullOrEmpty(scope)){
+                        var url=PublicLink(address);
+                        if(url!="")page=ReadOpenArticle(p,doc,url,account);
                     }
-                    break;
+                }catch(Stop ex){
+                    if(ex.Message=="history_page_missing"||ex.Message=="history_changed")continue;
+                    throw;
                 }
+                if(page==null)continue;
+                if(found!=null)throw new Stop("multiple");
+                found=page;
             }
-            for(int i=0;i<6;i++){
-                var page=Scan(Bound(a.window,a.account,a.scope));
-                if(page.cards.Count>0||page.end){
-                    if(op=="more")return NextPage(page);
-                    if(op=="read")return OpenArticle(page,card);
-                    return page.Page();
-                }
-                Thread.Sleep(300);
-            }
-            throw new Stop("history_cards");
+            if(found==null)throw new Stop(String.IsNullOrEmpty(scope)?"history_page_missing":"history_changed");
+            return found;
         }
     }
 }

@@ -98,15 +98,17 @@
       <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。搜狗只补充公开文章署名，不能证明历史发文齐全。</p>
       <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
       <details id="wxDesktop">
-        <summary>微信后台搜索与主页历史 · Windows 实验功能 · 适配 2</summary>
-        <p>仅使用已打开的独立「搜一搜」窗口。保持窗口未最小化，切回拾版。在上方输入关键词，按回车或点「微信后台搜」。微信已显示结果时，在拾版输入相同关键词可直接试读。点「搜公众号」仍使用目录和勾选的公开来源。</p>
-        <div class="wxRow"><button id="wxNative" class="outline">微信后台搜</button><button id="wxPing" class="text">检测连接</button><button id="wxInspect" class="text">检测搜索窗口</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
+        <summary>微信只读模式 · 搜索结果与历史图文</summary>
+        <p>输入公众号名称，按回车或点「匹配公众号」。优先读取独立微信窗口已显示的同词结果，也可用完整账号名匹配索引。不会在微信中输入、点击、翻页或切换窗口。</p>
+        <div class="wxRow"><button id="wxNative" class="outline">匹配公众号</button><button id="wxPing" class="text">检测连接</button><button id="wxInspect" class="text">检测搜索窗口</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
         <label>拾版扩展 ID<input id="wxExtensionId" readonly spellcheck="false" aria-label="拾版扩展 ID"></label>
-        <p>「微信后台搜」仅查当前公开结果。不会操作聊天。窗口正在使用、控件不兼容或无法关闭自动聚焦时会停止。「检测连接」只验证通信。「检测搜索窗口」检查搜索框和按钮，不输入或提交。连接异常会显示 WX 编号。</p>
+        <p>只读取后台的公开页面，不操作聊天。检测连接时应显示「只读助手」。旧版助手需要单独更新。</p>
         <p id="wxNativeStatus" role="status"></p>
         <div id="wxHistoryPanel">
-          <label>历史来源<select id="wxHistorySource"><option value="">当前微信主页</option></select></label>
-          <p>在微信独立窗口打开公众号主页的「文章」，或从上方搜索结果选择一个公众号。下方设好日期，点「读取微信历史」。助手会打开范围内的文章，可能留下阅读记录。仅能读取微信提供的公开图文。</p>
+          <label>历史来源<select id="wxHistorySource"><option value="">当前主页或已打开的推文</option></select></label>
+          <label><input id="wxCatalog" type="checkbox" checked> 用免费公开订阅补充链接</label>
+          <label><input id="wxHistorySearch" type="checkbox"> 同时用搜狗微信查找所选公众号的文章（发送账号名）</label>
+          <p>可以先勾选账号，再按日期读取。公众号主页只提供标题时，将从本机索引和获授权的公开订阅查找原文。未收录的文章会在报告中标出。微信保持原页。</p>
         </div>
         <button id="wxPickLinks" class="text" hidden>选中本次原文链接</button>
       </details>
@@ -124,7 +126,7 @@
       </details>
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
-      <small>北京时间，包含首尾两天。先更新所选订阅，再读取范围内的原文。仅采集有权使用的公开图文。</small>
+      <small>北京时间，包含首尾两天。仅按可用链接读取，来源可能有缺漏。仅采集有权使用的公开图文。</small>
       <div class="wxRow"><button id="wxHistoryStart" class="primary" hidden>读取微信历史</button><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
