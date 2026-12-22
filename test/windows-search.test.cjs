@@ -244,3 +244,21 @@ test("version skew and result-page responses identify the failing stage",()=>{
   assert.throws(()=>D.parse({version:1,revision:2,code:"ok",links:[]},"示例"),/WX-34/);
   assert.match(D.parse({version:1,revision:2,code:"results_ready"},"",true),/结果页/);
 });
+
+test("native profile reader checks capability and sends only the selected public fields",async()=>{
+  let callback,reply={version:1,revision:2,code:"connected",history:1};
+  const sent=[],signal=new AbortController().signal;
+  const D=desktop({permissions:{request:async()=>true},runtime:{id:"fixture",connectNative:()=>({
+    onMessage:{addListener(fn){callback=fn}},onDisconnect:{addListener(){}},disconnect(){},
+    postMessage(msg){sent.push(msg);callback(reply)}
+  })}});
+  assert.deepEqual(await D.request("",signal),{history:true});
+  const choice={op:"read",account:"校园动态",scope:"A".repeat(64),card:"B".repeat(64)};
+  reply={version:1,revision:2,code:"history_article"};
+  assert.equal(await D.history({...choice,unrelated:"private"},signal),reply);
+  assert.deepEqual(sent[1],{version:1,revision:2,command:"history",...choice});
+  reply={version:1,revision:2,code:"request"};
+  await assert.rejects(D.history(choice,signal),/WX-40/);
+  reply.code="history_scroll";
+  await assert.rejects(D.history(choice,signal),/WX-45/);
+});
