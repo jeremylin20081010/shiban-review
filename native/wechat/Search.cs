@@ -202,7 +202,12 @@ namespace Shiban {
             var cls=new StringBuilder(96);GetClassName(child,cls,cls.Capacity);
             return cls.ToString()=="Chrome_RenderWidgetHostHWND";
         }
-        static IUIAutomationElement WebArea(IUIAutomationElement root,ref bool hidden){
+        static bool PublicWebView(IUIAutomationElement item){
+            return TrustedWebArea(item.CurrentFrameworkId,item.CurrentAutomationId,DocumentAddress(item));
+        }
+        static IUIAutomationElement WebArea(IUIAutomationElement root,ref bool hidden,Predicate<IUIAutomationElement> matches){
+            // The raw tree can contain embedded Chromium documents belonging
+            // to the toolbar. Match the resource before counting candidates.
             var filter=ui.CreateOrCondition(ui.CreatePropertyCondition(Control,Document),
                 ui.CreatePropertyCondition(30011,"RootWebArea"));
             var request=ui.CreateCacheRequest();
@@ -216,8 +221,7 @@ namespace Shiban {
             for(int i=0;i<pages.Length;i++){
                 var item=pages.GetElement(i);
                 if(Truth(item.CurrentIsOffscreen)){hidden=true;continue;}
-                if(item.CurrentControlType!=Document&&
-                    !TrustedWebArea(item.CurrentFrameworkId,item.CurrentAutomationId,DocumentAddress(item)))continue;
+                if(!matches(item))continue;
                 if(page!=null&&!Truth(ui.CompareElements(page,item)))throw new Stop("documents");
                 page=item;
             }
@@ -228,7 +232,7 @@ namespace Shiban {
             var direct=SingleVisible(docs,"documents");
             if(direct!=null)return direct;
             bool hidden=docs!=null&&docs.Length!=0;
-            var page=WebArea(root,ref hidden);
+            var page=WebArea(root,ref hidden,PublicWebView);
             if(page!=null)return page;
             var children=new List<IntPtr>();
             EnumChildWindows(hwnd,(h,d)=>{
@@ -238,11 +242,8 @@ namespace Shiban {
             if(children.Count>8)throw new Stop("documents");
             foreach(var h in children){
                 if(!Renderer(hwnd,pid,h))throw new Stop("changed");
-                var child=WebArea(ui.ElementFromHandle(h),ref hidden);
+                var child=WebArea(ui.ElementFromHandle(h),ref hidden,PublicWebView);
                 if(child==null)continue;
-                // A separate renderer must prove its identity with an exact
-                // internal resource or public article URL, even for Document.
-                if(!TrustedWebArea(child.CurrentFrameworkId,child.CurrentAutomationId,DocumentAddress(child)))continue;
                 if(page!=null&&!Truth(ui.CompareElements(page,child)))throw new Stop("documents");
                 page=child;
             }

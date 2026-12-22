@@ -140,8 +140,12 @@ namespace Shiban {
             var doc=SingleVisible(Find(ui.ElementFromHandle(handle),Document),"documents");
             if(doc==null)throw new Exception("missing fixture");
             bool hidden=false;
-            var raw=WebArea(ui.ElementFromHandle(handle),ref hidden);
-            if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible document");
+            var root=ui.ElementFromHandle(handle);
+            // No real WeChat resource should match a local Chrome page.
+            if(WebArea(root,ref hidden,PublicWebView)!=null)throw new Exception("accepted unrelated page");
+            var raw=WebArea(root,ref hidden,e=>e.CurrentControlType==Document&&
+                Label(e)=="Shiban UIA fixture profile cards"&&DocumentAddress(e).StartsWith("file:",StringComparison.OrdinalIgnoreCase));
+            if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible fixture");
             var profile=new Profile{account="Campus",scope=new string('A',64)};
             ReadCards(profile,Find(doc,TextType,Button,Tab),new DateTime(2026,12,21));
             var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(profile.Page());
