@@ -15,6 +15,10 @@ class Tests {
             Check(proc.ProcessName=="chrome"&&proc.MainWindowTitle.Contains("Shiban UIA fixture"));
             Search.Initialize();
             try{
+                if(proc.MainWindowTitle.Contains("profile cards")){
+                    Search.CheckProfileFixture(proc.MainWindowHandle);
+                    return;
+                }
                 var p=Search.Identify(proc.MainWindowHandle,pid);
                 Console.WriteLine((p.discovery?"home":"other")+(p.CanSubmit()?"-button":"-no-button"));
             }catch(Stop stop){Console.WriteLine(stop.Message);}
@@ -105,5 +109,21 @@ class Tests {
         Check(Search.PublicLink("https://mp.weixin.qq.com/s/abC_D?pass_ticket=private")=="https://mp.weixin.qq.com/s/abC_D");
         Check(Search.PublicLink("https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=2&sn=aa&token=hidden")=="https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=2&sn=aa");
         Console.WriteLine("UI Automation no-focus policy and public WeChat results passed");
+    }
+}
+
+namespace Shiban {
+    static partial class Search {
+        // Test-only, read-only. The production entry point still requires a
+        // verified inactive WeChat window and a bound public profile URL.
+        internal static void CheckProfileFixture(IntPtr handle){
+            var doc=SingleVisible(Find(ui.ElementFromHandle(handle),Document),"documents");
+            if(doc==null)throw new Exception("missing fixture");
+            var profile=new Profile{account="Campus",scope=new string('A',64)};
+            ReadCards(profile,Find(doc,TextType,Button,Tab),new DateTime(2026,12,21));
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(profile.Page());
+            Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+            Console.WriteLine(json);
+        }
     }
 }

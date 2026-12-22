@@ -30,7 +30,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   }
   run(process.env.ComSpec,["/d","/c","Build.cmd"]);
   const csc=path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
-  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:out/ShibanUIA.dll","Search.cs","History.cs",path.join(__dirname,"WindowsSearch.cs")]);
+  run(csc,["/nologo","/codepage:65001","/platform:x64","/out:out/PolicyTest.exe","/r:System.Web.Extensions.dll","/r:out/ShibanUIA.dll","Search.cs","History.cs",path.join(__dirname,"WindowsSearch.cs")]);
   assert.match(run(path.resolve(cwd,"out/PolicyTest.exe"),[]),/passed/);
   const origin=spawnSync(path.resolve(cwd,"out/ShibanWechat.exe"),["https://example.invalid/"],opts);
   assert.equal(origin.status,2);
@@ -220,6 +220,25 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
     await execute('document.querySelector("nav").remove();document.getElementById("discovery").remove()');
     assert.equal(await read(),"identity");
     assert.equal(await execute('return document.querySelector("input").value'),"");
+    // Match the public profile structure, including a pinned group, two
+    // same-day posts, an ambiguous pair and a button without an article.
+    const profile='<nav role="tablist"><div role="tab" aria-selected="true">文章</div></nav>'+
+      '<div>置顶</div><button>3个内容</button><div>今天</div>'+
+      '<button>12月来信，节日将至 阅读 3.0万 赞 5</button><button>校园简报 阅读 21 赞 1</button>'+
+      '<div>昨天</div><button>往期通讯 阅读 88</button><button>同名 阅读 1</button><button>同名 阅读 2</button>'+
+      '<button>发消息</button><div>没有更多了</div>';
+    await execute('document.title="Shiban UIA fixture profile cards";document.body.innerHTML='+JSON.stringify(profile));
+    const snapshot=JSON.parse(await read());
+    assert.equal(snapshot.code,"history_page");
+    assert.equal(snapshot.end,true);
+    assert.equal(snapshot.skipped,3);
+    assert.deepEqual(snapshot.cards.map(x=>[x.title,x.date]),[
+      ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"]
+    ]);
+    for(const row of snapshot.cards){
+      assert.deepEqual(Object.keys(row).sort(),["date","key","title"]);
+      assert.match(row.key,/^[A-F0-9]{64}$/);
+    }
   },{binary:process.env.SHIBAN_TEST_CHROME,args:["--force-renderer-accessibility"]},false);
 });
 test("window check never sends a keyword or executes search, and explains old helpers",async()=>{

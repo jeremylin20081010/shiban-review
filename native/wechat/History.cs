@@ -159,9 +159,11 @@ namespace Shiban {
         }
         static Profile Scan(Profile a){
             a.Check();
-            var fields=Find(a.window.doc,TextType,Button,Tab);
+            ReadCards(a,Find(a.window.doc,TextType,Button,Tab),DateTime.UtcNow.AddHours(8).Date);
+            a.Check();return a;
+        }
+        static void ReadCards(Profile a,IUIAutomationElementArray fields,DateTime today){
             if(fields.Length>3600)throw new Stop("history_limit");
-            var today=DateTime.UtcNow.AddHours(8).Date;
             bool section=false;
             string date="";
             var seen=new Dictionary<string,Entry>();
@@ -175,13 +177,13 @@ namespace Shiban {
                     if(Is(name,"没有更多了","已无更多","没有更多消息","暂无更多内容","已显示全部内容"))a.end=true;
                     string parsed=CardDate(name,today);
                     if(parsed!="")date=parsed;
-                    else if(name=="置顶"||name.Contains("月")&&name.Contains("日"))date="";
+                    else if(name=="置顶"||Regex.IsMatch(name,@"^(?:\d{4}年)?\d{1,2}月\d{1,2}日$"))date="";
                     continue;
                 }
                 if(type!=Button)continue;
                 string title=CardTitle(name);
                 if(title==""){
-                    if(date!=""&&Regex.IsMatch(name,@"\d+个内容|阅读|篇文章"))a.unparsed++;
+                    if(Regex.IsMatch(name,@"\d+个内容|阅读|篇文章"))a.unparsed++;
                     continue;
                 }
                 if(date==""){a.unparsed++;continue;}
@@ -194,7 +196,6 @@ namespace Shiban {
                 seen.Add(key,item);a.cards.Add(item);
             }
             if(!section)throw new Stop("history_cards");
-            a.Check();return a;
         }
         // Loading older cards is strictly scoped to a verified profile.
         // Where the provider lacks these patterns, let the user scroll.
