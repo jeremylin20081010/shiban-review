@@ -71,7 +71,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1,paging:1,recovery:1});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1,paging:1,recovery:1,direct:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   for(const command of ["unknown","history","search","profile_scroll"])assert.equal(JSON.parse(invoke(command).stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
@@ -238,6 +238,8 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       '<button>12月来信，节日将至 阅读 3.0万 赞 5</button><button>校园简报 阅读 21 赞 1</button>'+
       '<div>昨天</div><button>往期通讯 阅读 88</button><button>同名 阅读 1</button><button>同名 阅读 2</button>'+
       '<a href="https://mp.weixin.qq.com/s/public-article?sessionid=never" title="https://mp.weixin.qq.com/s/public-article?sessionid=never">档案简讯 阅读 3</a>'+
+      '<a href="https://mp.weixin.qq.com/s/headline-only?token=omit">另一篇独立标题</a>'+
+      '<button title="原文链接：https://mp.weixin.qq.com/s/card-description?sessionid=omit">公开社论 阅读 1</button>'+
       '<button>发消息</button><div>没有更多了</div>';
     await execute('document.title="Shiban UIA fixture profile cards";document.body.innerHTML='+JSON.stringify('<input id="unchanged" value="typing"><div role="region" aria-label="public list" style="overflow-y:scroll;height:120px">'+profile+'<div style="height:1400px"></div></div>')+';document.getElementById("unchanged").focus()');
     const snapshot=JSON.parse(await read());
@@ -248,9 +250,10 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
     assert.equal(await execute('return document.activeElement.id==="unchanged"&&document.querySelector("[role=region]").scrollTop>0'),true);
     assert.equal(snapshot.skipped,3);
     assert.deepEqual(snapshot.cards.map(x=>[x.title,x.date]),[
-      ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"],["档案简讯","2026-12-20"]
+      ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"],["档案简讯","2026-12-20"],["另一篇独立标题","2026-12-20"],["公开社论","2026-12-20"]
     ]);
-    assert.equal(snapshot.cards.at(-1).url,"https://mp.weixin.qq.com/s/public-article");
+    assert.deepEqual(snapshot.cards.slice(-3).map(x=>x.url),["public-article","headline-only","card-description"].map(id=>"https://mp.weixin.qq.com/s/"+id));
+    assert.doesNotMatch(JSON.stringify(snapshot),/sessionid|token=|omit/);
     for(const row of snapshot.cards){
       assert.deepEqual(Object.keys(row).sort(),["date","key","title","url"]);
       assert.match(row.key,/^[A-F0-9]{64}$/);

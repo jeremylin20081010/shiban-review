@@ -59,7 +59,7 @@ namespace Shiban {
         internal sealed class Entry {
             public string title,date,key,url;
             internal IUIAutomationElement control;
-            internal bool duplicate;
+            internal bool duplicate,plainLink;
         }
         sealed class Profile {
             internal Panel window;
@@ -123,66 +123,136 @@ namespace Shiban {
         }
         static Profile Scan(Profile a){
             a.Check();
-            ReadCards(a,Find(a.window.doc,TextType,Button,Tab,Link),DateTime.UtcNow.AddHours(8).Date);
+            ReadCards(a,ProfileFields(a.window.doc),DateTime.UtcNow.AddHours(8).Date);
             a.Check();return a;
         }
+        // One bounded UIA snapshot of the selected public document. No
+        // repeated per-button subtree walk while a long list is loading.
+        static readonly int[] LinkProperties={30045,30093,30013,30094,30097,30159,30026};
+        static IUIAutomationElementArray ProfileFields(IUIAutomationElement doc){
+            var kind=ui.CreatePropertyCondition(Control,TextType);
+            foreach(int t in new[]{Button,Tab,Link})
+                kind=ui.CreateOrCondition(kind,ui.CreatePropertyCondition(Control,t));
+            var cache=ui.CreateCacheRequest();
+            cache.TreeScope=(TreeScope)1;
+            cache.AddProperty(Control);cache.AddProperty(30005);cache.AddProperty(30019);
+            foreach(int property in LinkProperties){
+                try{cache.AddProperty(property);}catch(COMException){}
+            }
+            return doc.FindAllBuildCache(Desc,kind,cache);
+        }
+        // Only a whole direct URL or a labelled line is eligible. Never
+        // dereference redirects or return a description to the extension.
+        internal static string AddressField(string raw){
+            if(String.IsNullOrEmpty(raw)||raw.Length>65535)return "";
+            string found="";
+            foreach(var line in raw.Split('\n')){
+                string value=Regex.Replace(line.Trim(),@"^(?:文章链接|原文链接|原文地址|链接|网址|URL|Link)\s*[:：]\s*","",RegexOptions.IgnoreCase);
+                if(!Regex.IsMatch(value,@"^https?://mp\.weixin\.qq\.com/s[/?][^\s<>""']+$",RegexOptions.IgnoreCase))continue;
+                var url=PublicLink(value.Replace("&amp;","&"));
+                if(url=="")continue;
+                if(found!=""&&url!=found)return "";
+                found=url;
+            }
+            return found;
+        }
+        static string AddressOf(IUIAutomationElement e){
+            string found="";
+            foreach(int property in LinkProperties){
+                string value;
+                try{value=e.GetCachedPropertyValue(property) as string;}
+                catch(COMException){continue;}
+                string url=AddressField(value);
+                if(url=="")continue;
+                if(found!=""&&url!=found)return "";
+                found=url;
+            }
+            // Some providers expose a hyperlink via the live Value pattern
+            // only, even when its cached properties are empty.
+            if(found==""&&e.CachedControlType==Link)found=PublicLink(DocumentAddress(e));
+            return found;
+        }
+        internal static string TimelineDate(string label,DateTime today,string previous){
+            string day=CardDate(label,today);
+            DateTime before,current;
+            if(day==""||!Regex.IsMatch(Compact(label),@"^\d{1,2}[月/-]\d{1,2}日?(?:\d{1,2}:\d\d)?$")||
+                !DateTime.TryParseExact(previous,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out before)||
+                !DateTime.TryParseExact(day,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out current))return day;
+            // Yearless dates after the Jan/Dec boundary belong to the
+            // preceding year, even when both dates precede today's month.
+            int year=before.Year-(current.Month-before.Month>=6?1:0);
+            if(year<2012||current.Day>DateTime.DaysInMonth(year,current.Month))return "";
+            return new DateTime(year,current.Month,current.Day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+        }
         static void ReadCards(Profile a,IUIAutomationElementArray fields,DateTime today){
-            if(fields.Length>3600)throw new Stop("history_limit");
+            int length=fields.Length;
+            if(length>3600)throw new Stop("history_limit");
             bool section=false;
             string date="";
             var seen=new Dictionary<string,Entry>();
-            for(int i=0;i<fields.Length;i++){
+            for(int i=0;i<length;i++){
                 var e=fields.GetElement(i);
-                int type=e.CurrentControlType;
-                string name=Label(e);
+                int type=e.CachedControlType;
+                string name=(e.CachedName??"").Trim();
                 if(type==Tab&&name=="文章"){section=true;continue;}
-                if(!section)continue;
+                if(!section||Truth(e.CachedIsPassword))continue;
                 if(type==TextType){
                     if(Is(name,"没有更多了","已无更多","没有更多消息","暂无更多内容","已显示全部内容"))a.end=true;
-                    string parsed=CardDate(name,today);
+                    string parsed=TimelineDate(name,today,date);
                     if(parsed!="")date=parsed;
                     else if(name=="置顶"||Regex.IsMatch(name,@"^(?:\d{4}年)?\d{1,2}月\d{1,2}日$"))date="";
                     continue;
                 }
                 if(type!=Button&&type!=Link)continue;
                 string title=CardTitle(name);
+                string url=AddressOf(e);
+                if(type==Link&&url=="")url=AddressField(name);
+                bool plain=title=="";
+                if(plain&&type==Link&&url!=""&&date!=""){
+                    // Bind an unlabelled child only to its real parent, never
+                    // to the nearest card in screen or document order.
+                    if(a.cards.Count>0){
+                        var owner=a.cards[a.cards.Count-1];
+                        if(owner.date==date&&owner.control.CachedControlType==Button){
+                            var parent=e;
+                            for(int level=0;level<6;level++){
+                                parent=ui.RawViewWalker.GetParentElement(parent);
+                                if(parent==null||parent.CurrentControlType==Document)break;
+                                if(Truth(ui.CompareElements(parent,owner.control))){
+                                    if(owner.url!=""&&owner.url!=url){
+                                        if(!owner.duplicate)a.ambiguous++;
+                                        owner.duplicate=true;
+                                    }else owner.url=url;
+                                    url="";break;
+                                }
+                            }
+                            if(url=="")continue;
+                        }
+                    }
+                    if(name.Length>0&&name.Length<=512&&!Regex.IsMatch(name,@"[\p{C}<>]|https?://|^(?:阅读全文|阅读原文|查看原文|原文|展开|更多|链接|分享|详情|发消息|关注)$",RegexOptions.IgnoreCase))
+                        title=name;
+                }
                 if(title==""){
                     if(Regex.IsMatch(name,@"\d+个内容|阅读|篇文章"))a.unparsed++;
                     continue;
                 }
                 if(date==""){a.unparsed++;continue;}
                 string key=HashId(date+"|"+Compact(title));
-                if(seen.ContainsKey(key)){
-                    if(!seen[key].duplicate)a.ambiguous++;
-                    seen[key].duplicate=true;a.ambiguous++;continue;
+                Entry old;
+                if(seen.TryGetValue(key,out old)){
+                    // Some providers expose one card twice, once as a
+                    // button with statistics and once as its exact headline.
+                    if(old.plainLink!=plain&&(old.url==""||url==""||old.url==url)){
+                        if(old.url=="")old.url=url;
+                        old.plainLink=false;continue;
+                    }
+                    if(!old.duplicate)a.ambiguous++;
+                    old.duplicate=true;a.ambiguous++;continue;
                 }
-                var item=new Entry{date=date,title=title,key=key,control=e,url=CardAddress(e)};
+                var item=new Entry{date=date,title=title,key=key,control=e,url=url,plainLink=plain};
                 seen.Add(key,item);a.cards.Add(item);
             }
             if(!section)throw new Stop("history_cards");
-        }
-        // Only read addresses exposed on the card or a single unambiguous
-        // descendant. Never invoke a card, tab, link, or byline.
-        static string ExposedAddress(IUIAutomationElement e){
-            string link=PublicLink(DocumentAddress(e));
-            if(link!="")return link;
-            // Some cards expose an address only as a tooltip. Accept only
-            // an entire public URL, never arbitrary text or page parameters.
-            try{return PublicLink(e.CurrentHelpText);}
-            catch(COMException){return "";}
-        }
-        static string CardAddress(IUIAutomationElement e){
-            string link=ExposedAddress(e);
-            if(link!="")return link;
-            var children=Find(e,Link);
-            if(children==null||children.Length>8)return "";
-            for(int i=0;i<children.Length;i++){
-                var next=ExposedAddress(children.GetElement(i));
-                if(next=="")continue;
-                if(link!=""&&next!=link)return "";
-                link=next;
-            }
-            return link;
         }
         static IUIAutomationElement ById(IUIAutomationElement doc,string id){
             return doc.FindFirst(Desc,ui.CreatePropertyCondition(30011,id));

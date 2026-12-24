@@ -62,6 +62,11 @@ class Tests {
         Check(Search.CardDate("2月30日",monday)=="");
         Check(Search.CardTitle("今日简报 阅读 3.0万 赞 52")=="今日简报");
         Check(Search.CardTitle("公告\n阅读 935")=="公告");
+        Check(Search.TimelineDate("12月21日",monday,"2026-01-03")=="2025-12-21");
+        Check(Search.TimelineDate("11月5日",monday,"2025-12-21")=="2025-11-05");
+        Check(Search.AddressField("原文地址：https://mp.weixin.qq.com/s/ABCDE?token=hidden")=="https://mp.weixin.qq.com/s/ABCDE");
+        Check(Search.AddressField("https://mp.weixin.qq.com/s/test1\nhttps://mp.weixin.qq.com/s/test2")=="");
+        Check(Search.AddressField("https://example.org/?next=https://mp.weixin.qq.com/s/test1")=="");
         Check(Search.CardTitle("私信")=="");
         Check(Search.CardTitle("已关注 阅读 100")=="");
         Check(Search.CardTitle("展开合集")=="");
@@ -151,7 +156,7 @@ namespace Shiban {
                 Label(e)=="Shiban UIA fixture profile cards"&&DocumentAddress(e).StartsWith("file:",StringComparison.OrdinalIgnoreCase));
             if(raw==null||!Truth(ui.CompareElements(raw,doc)))throw new Exception("raw search missed visible fixture");
             var profile=new Profile{account="Campus",scope=new string('A',64)};
-            ReadCards(profile,Find(doc,TextType,Button,Tab,Link),new DateTime(2026,12,21));
+            ReadCards(profile,ProfileFields(doc),new DateTime(2026,12,21));
             var list=ListScroll(doc,profile.cards);
             if(list==null)throw new Exception("no common list provider");
             var front=GetForegroundWindow();
@@ -162,7 +167,7 @@ namespace Shiban {
                 answer=AdvanceList(list,profile.Cursor(),false,guard,()=>{
                     guard();
                     var fresh=new Profile{account=profile.account,scope=profile.scope};
-                    ReadCards(fresh,Find(doc,TextType,Button,Tab,Link),new DateTime(2026,12,21));
+                    ReadCards(fresh,ProfileFields(doc),new DateTime(2026,12,21));
                     guard();
                     return fresh;
                 });

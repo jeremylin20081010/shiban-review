@@ -156,7 +156,7 @@ namespace Shiban {
             Query q=Json.Deserialize<Query>(Utf8.GetString(Bytes(input,length)));
             if(q==null||q.version!=1)throw new Stop("request");
             clientRevision=q.revision;
-            if(q.command=="ping")return new{version=1,revision=2,code="connected",history=1,searchProbe=1,passive=1,paging=1,recovery=1};
+            if(q.command=="ping")return new{version=1,revision=2,code="connected",history=1,searchProbe=1,passive=1,paging=1,recovery=1,direct=1};
             if(q.command=="profile_snapshot"&&q.revision==2)return Search.History(q.account,q.scope);
             if(q.command=="profile_scroll"&&q.revision==2&&q.direction!=null)
                 return Search.History(q.account,q.scope,q.direction,q.cursor);
