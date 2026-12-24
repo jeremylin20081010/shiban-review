@@ -108,7 +108,7 @@ const WxArchive=(()=>{
         if(!Array.isArray(pair)||pair.length!==2)continue;
         const [prop,v]=pair;
         if(typeof prop!=="string"||typeof v!=="string"||prop.length>40||v.length>1024||
-          !permitted.test(prop)||/[;{}<>\\@]|var\(|attr\(|paint\(|element\(|image-set\(/i.test(v))continue;
+          (!permitted.test(prop)&&prop!=="background-image")||/[;{}<>\\@]|var\(|attr\(|paint\(|element\(|image-set\(/i.test(v))continue;
         if(/url\(/i.test(v)){
           const uri=/^url\(["']?([^"'()]+)["']?\)$/i.exec(v)?.[1];
           const src=uri&&address(uri);
