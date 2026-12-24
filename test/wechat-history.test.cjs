@@ -362,3 +362,50 @@ test("a later busy window keeps already completed pages and resumes without dupl
   busy=false;await run();
   assert.equal(job.queue.results.length,2);assert.ok(job.done);
 });
+
+test("cycling between virtual screens pauses once, then uses only supplied WeChat originals to recover",async()=>{
+  let steps=0;
+  const {job,run}=fixture(msg=>{
+    if(++steps>20)throw Error("unbounded loop");
+    return msg.direction==="older"&&steps%2?scrollPage([second],2):scrollPage([first],1);
+  });
+  await run();
+  const paused=steps;
+  assert.match(job.history[0].stopReason,/WX-53.*重复/);
+  assert.equal(job.history[0].missing,2);
+  const signal=new AbortController().signal;
+  let attempts=0;
+  const options={W,signal,wechatOnly:true,seeds:[linked(first).url,"https://other.invalid/"],
+    lookup:()=>{throw Error("no third-party lookup")},articleLinks:html=>html===first.title?[linked(second)]:[],
+    update:noop,drain:()=>W.run(job,{signal,wait:noop,update:noop,read(item,q){
+      if(++attempts===1)throw Object.assign(Error("paused"),{pause:true});
+      const x=item.url===link(2)?first:second;
+      q.save({title:x.title,blocks:[],original:{html:x.title,images:[]},layout:{capture:{tree:{}}}},
+        q.inspect(item,{...x,url:item.url,account}));
+    }})};
+  await assert.rejects(H.fill(job,options),/paused/);
+  assert.equal(job.filling,"wechat");
+  await H.fill(job,options);
+  assert.equal(job.filling,false);
+  assert.equal(steps,paused);
+  assert.equal(job.done,false);
+  assert.equal(job.history[0].missing,0);
+  assert.equal(job.history[0].gaps.length,0);
+  assert.deepEqual(job.queue.results.map(a=>a.source.url),[link(2),link(3)]);
+  assert.doesNotMatch(JSON.stringify(W.collection(job)),/sessionid|OMIT_THIS/);
+});
+test("a reference from before a pause can resolve a title on a later page",async()=>{
+  let next=false;
+  const {job,run}=fixture(msg=>{
+    if(msg.direction==="older"){
+      if(next)return scrollPage([third],3,true);
+      return {...scrollPage([linked(first),second],1,false,false),stall:"bottom"};
+    }
+    return scrollPage([linked(first),second],1);
+  },null,{articleLinks:()=>[linked(third)]});
+  await run();assert.equal(job.history[0].archived,1);
+  next=true;await run();
+  assert.equal(job.history[0].archived,2);
+  assert.equal(job.history[0].related,1);
+  assert.equal(job.history[0].missing,1);
+});

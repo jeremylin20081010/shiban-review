@@ -29,6 +29,8 @@ namespace Shiban {
         }
         internal static string CardDate(string label,DateTime today){
             string t=Compact(label);
+            // A time suffix is part of a date label, not a new day.
+            t=Regex.Replace(t,@"^((?:今天|今日|昨天|昨日|前天|(?:星期|周)[日天一二三四五六]))(?:上午|下午)?(?:[01]?\d|2[0-3]):[0-5]\d$","$1");
             DateTime date;
             if(t=="今天"||t=="今日")date=today;
             else if(t=="昨天"||t=="昨日")date=today.AddDays(-1);
@@ -184,6 +186,23 @@ namespace Shiban {
             if(year<2012||current.Day>DateTime.DaysInMonth(year,current.Month))return "";
             return new DateTime(year,current.Month,current.Day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
         }
+        static bool BindChild(Profile a,IUIAutomationElement child,string date,string url){
+            if(a.cards.Count==0)return false;
+            var owner=a.cards[a.cards.Count-1];
+            if(owner.date!=date||owner.control.CachedControlType!=Button)return false;
+            var parent=child;
+            for(int level=0;level<6;level++){
+                parent=ui.RawViewWalker.GetParentElement(parent);
+                if(parent==null||parent.CurrentControlType==Document)break;
+                if(!Truth(ui.CompareElements(parent,owner.control)))continue;
+                if(owner.url!=""&&owner.url!=url){
+                    if(!owner.duplicate)a.ambiguous++;
+                    owner.duplicate=true;
+                }else owner.url=url;
+                return true;
+            }
+            return false;
+        }
         static void ReadCards(Profile a,IUIAutomationElementArray fields,DateTime today){
             int length=fields.Length;
             if(length>3600)throw new Stop("history_limit");
@@ -197,6 +216,13 @@ namespace Shiban {
                 if(type==Tab&&name=="文章"){section=true;continue;}
                 if(!section||Truth(e.CachedIsPassword))continue;
                 if(type==TextType){
+                    // Some article cards expose the permalink on a text
+                    // descendant, not the button. Never use sibling order.
+                    if(date!=""&&a.cards.Count>0){
+                        string nested=AddressOf(e);
+                        if(nested=="")nested=AddressField(name);
+                        if(nested!=""&&BindChild(a,e,date,nested))continue;
+                    }
                     if(Is(name,"没有更多了","已无更多","没有更多消息","暂无更多内容","已显示全部内容"))a.end=true;
                     string parsed=TimelineDate(name,today,date);
                     if(parsed!="")date=parsed;
@@ -206,29 +232,10 @@ namespace Shiban {
                 if(type!=Button&&type!=Link)continue;
                 string title=CardTitle(name);
                 string url=AddressOf(e);
-                if(type==Link&&url=="")url=AddressField(name);
+                if(url=="")url=AddressField(name);
                 bool plain=title=="";
                 if(plain&&type==Link&&url!=""&&date!=""){
-                    // Bind an unlabelled child only to its real parent, never
-                    // to the nearest card in screen or document order.
-                    if(a.cards.Count>0){
-                        var owner=a.cards[a.cards.Count-1];
-                        if(owner.date==date&&owner.control.CachedControlType==Button){
-                            var parent=e;
-                            for(int level=0;level<6;level++){
-                                parent=ui.RawViewWalker.GetParentElement(parent);
-                                if(parent==null||parent.CurrentControlType==Document)break;
-                                if(Truth(ui.CompareElements(parent,owner.control))){
-                                    if(owner.url!=""&&owner.url!=url){
-                                        if(!owner.duplicate)a.ambiguous++;
-                                        owner.duplicate=true;
-                                    }else owner.url=url;
-                                    url="";break;
-                                }
-                            }
-                            if(url=="")continue;
-                        }
-                    }
+                    if(BindChild(a,e,date,url))continue;
                     if(name.Length>0&&name.Length<=512&&!Regex.IsMatch(name,@"[\p{C}<>]|https?://|^(?:阅读全文|阅读原文|查看原文|原文|展开|更多|链接|分享|详情|发消息|关注)$",RegexOptions.IgnoreCase))
                         title=name;
                 }

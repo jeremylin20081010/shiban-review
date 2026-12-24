@@ -20,6 +20,9 @@
     const missing=job?.timeline?.accounts.reduce((n,t)=>n+t.report.missing,0)||0;
     $("wxFillPanel").hidden=!!work||offline.checked||!job?.timeline||
       (!job.filling&&(!missing||job.queue.todo.length>0||job.pages.length>0));
+    $("wxDirectFill").hidden=job?.timeline?.accounts.length!==1||job?.filling===true;
+    $("wxExternalFill").hidden=job?.filling==="wechat";
+    $("wxLinkFill").textContent=job?.filling==="wechat"?"继续读取补充链接":"用微信原文链接补全";
     $("wxFill").textContent=job?.filling?"继续补查已识别文章":"用搜狗微信补查 "+missing+" 篇";
     $("wxNative").disabled=$("wxWeb").disabled=$("wxHistoryStart").disabled=!!work||offline.checked;
     $("wxHistoryStart").hidden=!$("wxDesktop").open;
@@ -229,9 +232,17 @@
     let images=false,lookup=null,online=false;
     if(fill){
       if(!batch.timeline||offline.checked)throw Error("请关闭仅用本机缓存后再补查。");
-      if(!await B.grant(false,true))throw Error("未授权搜狗微信。原列表和已读文章仍保留。");
-      lookup=B.query;
-      images=!!(await globalThis.chrome?.permissions?.contains?.({origins:WxArchive.hosts}));
+      if(fill==="wechat"){
+        if(!W.links($("wxLinks").value).length&&batch.filling!=="wechat"){
+          $("wxLinkBox").open=true;
+          throw Error("请在「补充微信原文链接」中粘贴本公众号的公开图文链接，再点「用微信原文链接补全」。");
+        }
+        images=await B.allowImages().catch(()=>false);
+      }else{
+        if(!await B.grant(false,true))throw Error("未授权搜狗微信。原列表和已读文章仍保留。");
+        lookup=B.query;
+        images=!!(await globalThis.chrome?.permissions?.contains?.({origins:WxArchive.hosts}));
+      }
     }else{
       images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
       lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
@@ -274,7 +285,7 @@
     controls();refresh("正在整理索引…");
     const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     if(job.timeline){
-      if(fill)await WxHistory.fill(job,{W,I,signal,update:refresh,drain,lookup});
+      if(fill)await WxHistory.fill(job,{W,I,signal,update:refresh,drain,lookup,wechatOnly:fill==="wechat",seeds:W.links($("wxLinks").value)});
       else await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
       const reports=job.timeline.accounts.map(t=>t.report);
       const gaps=reports.reduce((n,r)=>n+r.gaps.length,0);
@@ -405,6 +416,7 @@
   on("wxHistoryStart",()=>action(signal=>start(signal,false,true)));
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));
+  on("wxLinkFill",()=>action(signal=>start(signal,true,false,"wechat")));
   on("wxFill",()=>action(signal=>start(signal,true,false,true)));
   on("wxPause",()=>work?.abort());
   dlg.addEventListener("close",()=>work?.abort());

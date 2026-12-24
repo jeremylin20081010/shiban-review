@@ -192,6 +192,9 @@ const WxHistory=(()=>{
       return finish("旧版助手，仅已加载列表");
     }
     let unchanged=0,retries=0;
+    // A virtual list can bounce between slices while re-entering the load
+    // zone. Changing cursors alone is not proof of forward progress.
+    const visited=new Set();let repeated=0;
     r.stopReason="";
     r.scrollRetries=r.scrollRetries||0;
     for(let step=0;step<400;step++){
@@ -224,7 +227,11 @@ const WxHistory=(()=>{
           if(!page.moved||++unchanged>=50)stall="stationary";
         }else unchanged=0;
       }
-      if(t.visible.size>count)retries=0;
+      if(t.visible.size>count){retries=0;repeated=0;visited.clear()}
+      if(!stall&&direction==="older"&&!page.end&&page.cursor!==cursor){
+        if(visited.has(page.cursor)&&++repeated>=3)stall="cycle";
+        visited.add(page.cursor);
+      }
       if(!stall){
         // Checkpoint the current set before the next scroll can replace the
         // virtualized rows. Never depend on opening/returning inside WeChat.
@@ -232,10 +239,11 @@ const WxHistory=(()=>{
           await readPage();
         continue;
       }
-      const detail={bottom:"已滚到列表底部，微信未追加文章",stationary:"列表位置没有继续前移",top:"微信列表未能回到顶部",
+      const detail={cycle:"列表重复显示同一批文章，未加载更早内容",bottom:"已滚到列表底部，微信未追加文章",stationary:"列表位置没有继续前移",top:"微信列表未能回到顶部",
         legacy:"旧助手未读到下一批，请更新 Windows 助手"}[stall];
       if(retries>=1)return finish("列表未读完","WX-53 · "+detail+"。已保留 "+r.cards+" 篇的列表，可继续翻页。");
       retries++;r.scrollRetries++;
+      visited.clear();repeated=0;
       update("列表暂未更新，正在复查「"+t.name+"」并重试翻页…");
       await delay(signal,wait,"paging",1800);
       page=await call({account:t.name,scope:t.scope},signal);
@@ -247,19 +255,27 @@ const WxHistory=(()=>{
     }
     return finish("列表未读完","已到单轮滚动上限，点继续可从当前列表接着查。");
   }
+  function addSeeds(job,t,links,W){
+    const existing=new Set(job.queue.results.map(a=>W.identity(a.source.url)));
+    let n=0;
+    for(const raw of links){
+      const url=W.link(raw);
+      if(!url||existing.has(W.identity(url)))continue;
+      const id=new URL(url).searchParams.get("__biz");
+      if(t.biz&&id&&t.biz!==id)continue;
+      const count=job.queue.todo.length;
+      job.queue.add({url,seed:true,fromHistory:true},t.name);
+      if(job.queue.todo.length>count)n++;
+    }
+    return n;
+  }
   async function direct(job,t,{W,signal,drain}){
     signal.throwIfAborted();
     const rows=[...t.visible.values()];
     enqueue(job,t,rows,[],W);
     if(!t.seeded&&job.timeline.accounts.length===1&&t.name){
       t.seeded=true;
-      for(const raw of job.timeline.seeds||[]){
-        const url=W.link(raw);
-        if(!url)continue;
-        const id=new URL(url).searchParams.get("__biz");
-        if(t.biz&&id&&t.biz!==id)continue;
-        job.queue.add({url,seed:true,fromHistory:true},t.name);
-      }
+      addSeeds(job,t,job.timeline.seeds||[],W);
     }
     if(job.queue.todo.length)await drain();
     reconcile(t,job.queue,W);
@@ -272,6 +288,8 @@ const WxHistory=(()=>{
     const r=t.report;
     if(!r.missing||!t.scope)return;
     t.refs??=new Map();
+    // A later page can expose a title referenced by an earlier article.
+    // Parse each original only once, including across pauses and resumes.
     t.inspected??=new WeakSet();
     const rows=[...t.visible.values()],titles=new Map();
     for(const x of rows){
@@ -281,7 +299,7 @@ const WxHistory=(()=>{
     function addRefs(links){
       for(const ref of links){
         const name=W.normalize(ref.title),url=W.link(ref.url);
-        if(!url||!name||!titles.get(name))continue;
+        if(!url||!name)continue;
         const id=new URL(url).searchParams.get("__biz");
         if(t.biz&&id&&t.biz!==id)continue;
         if(!t.refs.has(name))t.refs.set(name,new Map());
@@ -312,7 +330,8 @@ const WxHistory=(()=>{
         const refs=t.refs.get(name);
         if(refs?.size!==1)continue;
         const url=[...refs.values()][0];
-        if(t.links.has(W.identity(url)))continue;
+        const id=new URL(url).searchParams.get("__biz");
+        if((t.biz&&id&&t.biz!==id)||t.links.has(W.identity(url)))continue;
         t.extra.push({...x,url,via:"related"});
         added++;
       }
@@ -428,8 +447,27 @@ const WxHistory=(()=>{
   // including when its original window is unavailable or the scan is done.
   async function fill(job,options){
     const {W,signal,lookup,drain}=options;
-    if(!lookup)throw Error("请先允许拾版访问搜狗微信。");
     const q=job.queue,h=job.timeline;
+    if(options.wechatOnly||job.filling==="wechat"){
+      signal.throwIfAborted();
+      const t=h.accounts[0];
+      if(job.filling!=="wechat"){
+        if(h.accounts.length!==1||!t?.name||!t.visible.size||job.filling||q.todo.length||job.pages.length)
+          throw Error("请先完成当前任务，再给单个公众号补充微信链接。");
+        if(!addSeeds(job,t,options.seeds||[],W))throw Error("未发现可用的新链接，请核对公众号或已读列表。");
+      }
+      job.filling="wechat";
+      try{
+        await drain();
+        reconcile(t,q,W);
+        await related(job,t,options);
+      }finally{
+        if(!q.todo.length)job.filling=false;
+        reconcile(t,q,W);
+      }
+      return;
+    }
+    if(!lookup)throw Error("请先允许拾版访问搜狗微信。");
     const resume=job.filling;
     job.filling=true;
     try{

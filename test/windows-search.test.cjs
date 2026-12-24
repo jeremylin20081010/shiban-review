@@ -236,7 +236,9 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
     const profile='<nav role="tablist"><div role="tab" aria-selected="true">文章</div></nav>'+
       '<div>置顶</div><button>3个内容</button><div>今天</div>'+
       '<button>12月来信，节日将至 阅读 3.0万 赞 5</button><button>校园简报 阅读 21 赞 1</button>'+
-      '<div>昨天</div><button>往期通讯 阅读 88</button><button>同名 阅读 1</button><button>同名 阅读 2</button>'+
+      '<div>昨天 13:05</div><button>往期通讯 阅读 88<span>原文链接：https://mp.weixin.qq.com/s/text-permalink?sessionid=omit</span></button>'+
+      '<div>https://mp.weixin.qq.com/s/ignore-this-sibling</div>'+
+      '<button>同名 阅读 1</button><button>同名 阅读 2</button>'+
       '<a href="https://mp.weixin.qq.com/s/public-article?sessionid=never" title="https://mp.weixin.qq.com/s/public-article?sessionid=never">档案简讯 阅读 3</a>'+
       '<a href="https://mp.weixin.qq.com/s/headline-only?token=omit">另一篇独立标题</a>'+
       '<button title="原文链接：https://mp.weixin.qq.com/s/card-description?sessionid=omit">公开社论 阅读 1</button>'+
@@ -252,6 +254,8 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
     assert.deepEqual(snapshot.cards.map(x=>[x.title,x.date]),[
       ["12月来信，节日将至","2026-12-21"],["校园简报","2026-12-21"],["往期通讯","2026-12-20"],["档案简讯","2026-12-20"],["另一篇独立标题","2026-12-20"],["公开社论","2026-12-20"]
     ]);
+    assert.equal(snapshot.cards[2].url,"https://mp.weixin.qq.com/s/text-permalink");
+    assert.doesNotMatch(JSON.stringify(snapshot),/ignore-this-sibling/);
     assert.deepEqual(snapshot.cards.slice(-3).map(x=>x.url),["public-article","headline-only","card-description"].map(id=>"https://mp.weixin.qq.com/s/"+id));
     assert.doesNotMatch(JSON.stringify(snapshot),/sessionid|token=|omit/);
     for(const row of snapshot.cards){

@@ -123,7 +123,7 @@
       </div>
       <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
       <button class="text" id="wxMore" hidden>下一页公开搜索结果</button>
-      <details><summary>补充微信原文链接</summary>
+      <details id="wxLinkBox"><summary>补充微信原文链接</summary>
         <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可与「读取微信历史」一起使用"></textarea>
       </details>
       <b>2　选择发布日期</b>
@@ -132,8 +132,14 @@
       <div class="wxRow"><button id="wxHistoryStart" class="primary" hidden>读取微信历史</button><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
       <div id="wxFillPanel" hidden>
-        <button id="wxFill" class="primary">补查已识别的文章</button>
-        <p>仅将本批缺链接的公众号名和公开标题发送给搜狗微信。不会操作微信窗口，也不会重置翻页进度。</p>
+        <div id="wxDirectFill">
+          <button id="wxLinkFill" class="primary">用微信原文链接补全</button>
+          <p>在上方「补充微信原文链接」粘贴该号的文章链接，也会核对正文中的往期推荐。保留进度，不操作微信窗口。</p>
+        </div>
+        <div id="wxExternalFill">
+          <button id="wxFill" class="outline">用搜狗微信补查</button>
+          <p>仅点此补查按钮时，才会在本次补查中向搜狗微信发送缺链接的公众号名和公开标题。</p>
+        </div>
       </div>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
     </div>

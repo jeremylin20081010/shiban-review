@@ -56,6 +56,9 @@ class Tests {
         var monday=new DateTime(2026,12,21);
         Check(Search.CardDate("今天",monday)=="2026-12-21");
         Check(Search.CardDate("昨天",monday)=="2026-12-20");
+        Check(Search.CardDate("昨天 20:15",monday)=="2026-12-20");
+        Check(Search.CardDate("星期五 上午9:05",monday)=="2026-12-18");
+        Check(Search.CardDate("今天 24:05",monday)=="");
         Check(Search.CardDate("星期五",monday)=="2026-12-18");
         Check(Search.CardDate("12月31日",new DateTime(2026,1,2))=="2025-12-31");
         Check(Search.CardDate("2024年2月29日",monday)=="2024-02-29");
