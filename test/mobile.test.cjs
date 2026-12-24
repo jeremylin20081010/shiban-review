@@ -169,7 +169,7 @@ async function fixture(){
       const source=queue.inspect(row,{account:"校园动态",url:row.url,date:row.date});
       if(source)queue.save({...q.results[0],title:row.title},source);
     };
-    window.setTimeout=(f,ms,...args)=>originalTimer(f,(ms===1250||ms===700)?1:ms,...args);
+    window.setTimeout=(f,ms,...args)=>originalTimer(f,(ms===1250||ms===700||ms===1500||ms===1800)?1:ms,...args);
     const idle=async()=>{
       for(let i=0;i<90&&$("wxSearch").disabled;i++){
         await WxIndex.all();
@@ -298,6 +298,25 @@ async function fixture(){
           originals.every(a=>a.original.html===raw&&a.layout.capture.tree&&a.source.account===actor)&&
           $("wxArticles").options.length===2&&$("wxStatus").textContent.includes("已看到列表末尾")&&
           !$("wxJson").disabled&&$("wxContinue").hidden&&webCalls===0,"paged archives "+$("wxStatus").textContent);
+        WxHistory.run=readHistory;
+        let nativeSteps=0;
+        const missingPost={key,title:"补查测试文章",date,url:""};
+        WxDesktop.history=async msg=>{
+          nativeSteps++;
+          return {code:"history_page",account:"补查示例",paging:1,scope,cursor:key,cards:[missingPost],
+            end:false,moved:false,stall:msg.direction==="older"?"stationary":""};
+        };
+        $("wxHistoryStart").click();await idle();
+        check(nativeSteps===5&&!$("wxFillPanel").hidden&&$("wxJson").disabled&&webCalls===0&&
+          $("wxStatus").textContent.includes("WX-53")&&$("wxStatus").textContent.includes("1 篇缺少原文链接"),"missing action "+$("wxStatus").textContent);
+        WxBrowser.query=async term=>{
+          check(term==="补查示例 "+missingPost.title,"wrong refill term");
+          webCalls++;
+          return {rows:[{...missingPost,account:"补查示例",url:"https://mp.weixin.qq.com/s/refill-01"}]};
+        };
+        $("wxFill").click();await idle();
+        check(webCalls===1&&nativeSteps===5&&$("wxFillPanel").hidden&&!$("wxContinue").hidden&&
+          !$("wxJson").disabled&&$("wxArticles").options.length===1,"refill "+$("wxStatus").textContent);
       }finally{
         WxDesktop.authorizeHistory=allowHistory;WxDesktop.history=historyCall;WxHistory.run=readHistory;
         WxDesktop.request=ask;WxBrowser.query=webQuery;WxBrowser.collect=collect;$("wxDesktop").open=false;
@@ -328,6 +347,11 @@ async function fixture(){
     check(parsed.rows[0].date==="2026-01-10"&&parsed.rows[0].url===url,"current result card");
     check(parsed.rows[1].account==="其他署名"&&WxLibrary.resultLink(parsed.rows[1].url).startsWith("https://mp.weixin.qq.com/s?"),"metadata byline");
     check(parsed.rows[2].account==="北京大学图书馆"&&!parsed.rows[2].url,"plain byline");
+    const firstTitle=page.content.querySelector("article a");
+    firstTitle.setAttribute("href","javascript:void(0)");
+    firstTitle.setAttribute("data-href",url);
+    const recovered=readWxSearch(page.content,WxLibrary.searchUrl("北京大学",1));
+    check(recovered.rows[0].url===url,"working data-href hidden by placeholder href");
     WxBrowser.query=async word=>{
       check(word==="北京大学","wrong keyword");
       return {rows:parsed.rows.slice(0,2),unlinked:parsed.rows.slice(2),more:false};

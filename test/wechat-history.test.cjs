@@ -210,3 +210,88 @@ test("starting near the tail checks the top first and handles a virtual list",as
   assert.equal(job.history[0].listNewest,first.date);
   assert.deepEqual(job.queue.results.map(a=>a.title),[first.title,second.title]);
 });
+
+test("WX-53 after ten titles rechecks the bound list once and recognizes a delayed next page",async()=>{
+  for(const legacy of [false,true]){
+    const ten=Array.from({length:10},(_,i)=>linked(card(i,14)));
+    const extra={key:"A".repeat(64),title:"下一批首篇",date:second.date,url:link(11)};
+    let reads=0,advances=0;
+    const waits=[];
+    const {job,run}=fixture(msg=>{
+      if(!msg.direction){
+        if(reads++)assert.equal(msg.scope,scope);
+        return reads===1?scrollPage(ten,1):scrollPage([...ten,extra],2,true);
+      }
+      if(msg.direction==="top")return scrollPage(ten,1);
+      advances++;
+      if(legacy)throw Object.assign(Error("WX-53"),{code:"history_stalled"});
+      return {...scrollPage(ten,1,false,false),stall:"bottom"};
+    },null,{wait:k=>{if(k==="paging")waits.push(k)}});
+    await run();
+    assert.deepEqual(waits,["paging"]);assert.equal(advances,1);
+    assert.equal(job.history[0].cards,11);assert.equal(job.history[0].archived,11);
+    assert.equal(job.history[0].scrollRetries,1);assert.equal(job.done,true);
+  }
+});
+test("stuck ten-card profile supports consented link recovery without another native call",async()=>{
+  const ten=Array.from({length:10},(_,i)=>card(i,14));
+  let steps=0,queries=0;
+  const {job,run}=fixture(msg=>{
+    steps++;
+    if(msg.direction==="older")return {...scrollPage(ten,1,false,false),stall:"stationary"};
+    return scrollPage(ten,1);
+  });
+  await run();
+  assert.equal(steps,5);assert.equal(job.history[0].missing,10);
+  assert.equal(job.queue.results.length,0);
+  assert.match(job.history[0].stopReason,/WX-53/);
+  const signal=new AbortController().signal;
+  const options={W,signal,wait:noop,update:noop,lookup:async term=>{
+    const row=ten[queries++];assert.equal(term,account+" "+row.title);
+    return {rows:[{...linked(row),account}]};
+  },drain:()=>W.run(job,{signal,wait:noop,update:noop,read(item,q){
+    q.save({title:item.title,blocks:[],original:{html:"<p>正文</p>",images:[]},layout:{capture:{tree:{}}}},q.inspect(item,item));
+  }})};
+  await H.fill(job,options);
+  assert.equal(steps,5);assert.equal(queries,10);
+  assert.equal(job.history[0].missing,0);assert.equal(job.history[0].archived,10);
+  assert.equal(job.history[0].gaps.length,0);
+  assert.equal(job.done,false);assert.equal(job.timeline.next,0);
+  assert.equal(W.collection(job).report.archive.templates,10);
+  assert.doesNotMatch(JSON.stringify(W.collection(job)),/OMIT_THIS|sessionid|A{64}/);
+});
+test("foreground changes and cancellation during a delayed recheck prevent further scroll commands",async()=>{
+  for(const abort of [true,false]){
+    const control=new AbortController();
+    let calls=0;
+    const {run}=fixture(msg=>{
+      calls++;
+      if(calls===3)throw Object.assign(Error("busy"),{code:"busy"});
+      return {...scrollPage([first],1,false,false),stall:msg.direction?"top":""};
+    },null,{signal:control.signal,wait:kind=>{if(abort&&kind==="paging")control.abort()}});
+    await assert.rejects(run,abort?/abort/i:/busy/);
+    assert.equal(calls,abort?2:3);
+  }
+});
+test("title-only fallback still checks the actual full headline, date and publisher",async()=>{
+  const x={...first,title:"实验室开放日分享科研成果的活动回顾"};
+  const terms=[];
+  const {job,run}=fixture(()=>scrollPage([x],1,true),null,{lookup:async term=>{
+    terms.push(term);
+    if(term.startsWith(account))return {rows:[]};
+    return {rows:[{...linked(x),account,title:x.title.slice(0,11)+"…"}]};
+  }});
+  job.timeline.titles=true;
+  await run();
+  assert.deepEqual(terms,[account+" "+x.title,x.title]);
+  assert.equal(job.queue.results[0].title,x.title);
+  assert.equal(job.history[0].missing,0);
+});
+test("search failures are bounded and report why there is no link",async()=>{
+  let calls=0;
+  const {job,run}=fixture(()=>scrollPage([first,second,third],1,true),null,{lookup:async()=>{calls++;throw Error("unavailable")}});
+  job.timeline.titles=true;await run();
+  assert.equal(calls,2);assert.equal(job.history[0].missing,3);
+  assert.match(job.history[0].gaps[0].reason,/未返回/);
+  assert.equal(job.queue.results.length,0);
+});

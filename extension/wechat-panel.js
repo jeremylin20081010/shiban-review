@@ -16,7 +16,11 @@
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
-    $("wxContinue").hidden=!!work||!job||job.done;
+    $("wxContinue").hidden=!!work||!job||job.done||!!job.filling;
+    const missing=job?.timeline?.accounts.reduce((n,t)=>n+t.report.missing,0)||0;
+    $("wxFillPanel").hidden=!!work||offline.checked||!job?.timeline||
+      (!job.filling&&(!missing||job.queue.todo.length>0||job.pages.length>0));
+    $("wxFill").textContent=job?.filling?"继续补查已识别文章":"用搜狗微信补查 "+missing+" 篇";
     $("wxNative").disabled=$("wxWeb").disabled=$("wxHistoryStart").disabled=!!work||offline.checked;
     $("wxHistoryStart").hidden=!$("wxDesktop").open;
     $("wxStartJob").textContent=$("wxDesktop").open?"读取已勾选项":"批量读取";
@@ -41,6 +45,7 @@
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
     for(const {report:r} of job.timeline?.accounts||[]){
       coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表"+(r.listOldest?"（"+r.listOldest+" 至 "+r.listNewest+"）":"")+" · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
+      if(r.inRange)coverage.push("范围内 "+r.inRange+" 篇 · 已归档 "+r.archived+" 篇 · 逐篇补查过 "+r.lookedUp+" 篇 · 翻页重试 "+(r.scrollRetries||0)+" 次");
       if(r.stopReason)coverage.push(r.stopReason);
       for(const gap of r.gaps||[])coverage.push(gap.date+" · "+gap.title+" · "+gap.reason);
     }
@@ -193,7 +198,7 @@
       feedback([...messages,accountMap.size?"共 "+accountMap.size+" 个候选，请按来源勾选。":"当前来源没有匹配项。可导入订阅或补充微信原文链接。"].join(" "),!accountMap.size);
     },true);
   }
-  async function start(signal,resume,history=false){
+  async function start(signal,resume,history=false,fill=false){
     if(history&&offline.checked)throw Error("请关闭仅用本机缓存后读取微信历史。");
     const picked=[...accountMap.values()].filter(x=>x.box.checked);
     const names=picked.filter(x=>x.a.passive).map(x=>x.a.name);
@@ -209,15 +214,23 @@
       const selected=history?[$("wxHistorySource").value]:names;
       WxHistory.create(batch,selected,$("wxCatalog").checked);
     }
-    if(batch.timeline){
+    if(batch.timeline&&!fill){
       batch.timeline.auto=$("wxAutoPages").checked;
       batch.timeline.titles=$("wxTitleSearch").checked;
       batch.timeline.web=$("wxHistorySearch").checked;
       batch.timeline.catalog=$("wxCatalog").checked;
     }
-    const images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
-    const lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
-    const online=!!(batch.timeline?.catalog&&await globalThis.chrome?.permissions?.contains?.({origins:I.origins}));
+    let images=false,lookup=null,online=false;
+    if(fill){
+      if(!batch.timeline||offline.checked)throw Error("请关闭仅用本机缓存后再补查。");
+      if(!await B.grant(false,true))throw Error("未授权搜狗微信。原列表和已读文章仍保留。");
+      lookup=B.query;
+      images=!!(await globalThis.chrome?.permissions?.contains?.({origins:WxArchive.hosts}));
+    }else{
+      images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
+      lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
+      online=!!(batch.timeline?.catalog&&await globalThis.chrome?.permissions?.contains?.({origins:I.origins}));
+    }
     signal.throwIfAborted();
     if(!resume){
       job=batch;job.reused=0;job.offline=offline.checked;
@@ -255,15 +268,24 @@
     controls();refresh("正在整理索引…");
     const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     if(job.timeline){
-      await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
+      if(fill)await WxHistory.fill(job,{W,signal,update:refresh,drain,lookup});
+      else await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
       const reports=job.timeline.accounts.map(t=>t.report);
       const gaps=reports.reduce((n,r)=>n+r.gaps.length,0);
       const stopped=reports.find(r=>r.stopReason);
       const partial=reports.some(r=>r.skipped||!["已翻过开始日","已看到列表末尾"].includes(r.coverage))||gaps||job.queue.errors.length;
-      refresh((stopped?"已暂停。"+stopped.stopReason:reports.map(r=>r.name+" · "+r.coverage).join("，")+"。")+
-        (gaps?gaps+" 篇未保存或归档不完整。":"")+
-        (job.queue.results.length?"可下载已读合集 JSON 或导入拾版。":"未读取到范围内的原文。")+
-        (partial?"请查看覆盖报告。":""),!!(stopped||partial||!job.queue.results.length));
+      const missing=reports.reduce((n,r)=>n+r.missing,0);
+      const inRange=reports.reduce((n,r)=>n+(r.inRange||0),0);
+      const queried=reports.reduce((n,r)=>n+(r.lookedUp||0),0);
+      const summary=[
+        fill?"本轮补查结束。":"",
+        stopped?"翻页已暂停。"+stopped.stopReason:reports.map(r=>r.name+" · "+r.coverage).join("，"),
+        inRange?"范围内已识别 "+inRange+" 篇，"+missing+" 篇缺少原文链接。":"",
+        missing?(queried?"已逐篇补查 "+queried+" 篇，详情见覆盖报告。":"可点下方按钮直接补查，无需重试翻页。"):"",
+        gaps>missing?(gaps-missing)+" 篇读取失败或排版、图片不完整。":"",
+        job.queue.results.length?"可下载已读合集 JSON 或导入拾版。":missing?"":"尚未读到范围内的原文，请查看覆盖报告。"
+      ];
+      refresh(summary.filter(Boolean).join("\n"),!!(stopped||partial||!job.queue.results.length));
       return;
     }
     await drain();
@@ -288,7 +310,7 @@
         }
         signal.throwIfAborted();
         if(!searching){
-          status.textContent=data?.paging?"助手已连接 · 后台翻页版。仅滚动已打开的公众号文章列表。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
+          status.textContent=data?.recovery?"助手已连接 · 后台翻页版（支持停滞重试）。":data?.paging?"助手已连接 · 旧版翻页助手。请更新 Windows 助手以修复 WX-53。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
           return;
         }
         let library=[],cacheNote="";
@@ -375,6 +397,7 @@
   on("wxHistoryStart",()=>action(signal=>start(signal,false,true)));
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));
+  on("wxFill",()=>action(signal=>start(signal,true,false,true)));
   on("wxPause",()=>work?.abort());
   dlg.addEventListener("close",()=>work?.abort());
   on("wxView",()=>{originalView=!originalView;preview()});

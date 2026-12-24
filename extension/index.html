@@ -131,6 +131,10 @@
       <small>北京时间，包含首尾两天。仅按可用链接读取，来源可能有缺漏。仅采集有权使用的公开图文。</small>
       <div class="wxRow"><button id="wxHistoryStart" class="primary" hidden>读取微信历史</button><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
+      <div id="wxFillPanel" hidden>
+        <button id="wxFill" class="primary">补查已识别的文章</button>
+        <p>仅将本批缺链接的公众号名和公开标题发送给搜狗微信。不会操作微信窗口，也不会重置翻页进度。</p>
+      </div>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
     </div>
     <div class="wxStack">

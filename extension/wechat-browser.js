@@ -11,6 +11,24 @@ function readWxSearch(root=document,href=location.href){
   // inside its card, even when the page also contains sidebar recommendations.
   const logged=(el,field)=>(el.getAttribute("data-log")||"").match(/"linkid"\s*:\s*"([^"]+)"/)?.[1]===field;
   const looksLikeDate=s=>/^(?:\d{4}[-年./]\d{1,2}[-月./]\d{1,2}|今天|昨天|前天|刚刚|\d+\s*(?:天|小时|分钟|秒|个月|周)前)/.test(s);
+  // Keep all plausible link fields from this result. An empty or script-only
+  // href must not mask a working data-url. W.resultLink is the final allowlist.
+  const addresses=(...nodes)=>{
+    const urls=new Set();
+    for(const node of nodes){
+      if(!node)continue;
+      for(const attr of ["href","data-url","data-href"]){
+        const raw=node.getAttribute(attr);
+        if(!raw||raw.length>6000)continue;
+        try{
+          const u=new URL(raw,href);
+          if(["http:","https:"].includes(u.protocol)&&!u.username&&!u.password&&!u.port&&
+            (u.hostname==="mp.weixin.qq.com"||u.hostname==="weixin.sogou.com"&&u.pathname==="/link"))urls.add(u.href);
+        }catch{}
+      }
+    }
+    return [...urls];
+  };
   for(const item of root.querySelectorAll("article.result-card,ol.results li.result-card-wrap,li.js-result-card-data.result-card-wrap,article:has(a[data-log])")){
     if(item.closest("aside,nav,header,footer,[aria-hidden=true],.sidebar,.right-box"))continue;
     const card=item.querySelector("article.result-card")||item;
@@ -20,21 +38,17 @@ function readWxSearch(root=document,href=location.href){
     if(!title||cards.has(title)||!text(title))continue;
     cards.add(title);
     const meta=anchors.find(el=>logged(el,"metainfo"))||card.querySelector('[class*="meta"]');
-    let parts=[...card.querySelectorAll("span.text-yb-caption")];
+    let parts=[...(meta||card).querySelectorAll("span.text-yb-caption")];
     if(!parts.length&&meta)parts=[...meta.querySelectorAll("span")].filter(el=>!el.querySelector("span"));
     const labels=parts.map(text).filter(Boolean);
-    const account=labels.find(v=>!looksLikeDate(v)&&v.length<=128&&!/^(?:微信公众平台|广告|·|来源[:：]?)$/.test(v))||
-      text(card.querySelector(".account-name,.source-name"));
+    const account=(text(card.querySelector(".account-name,.source-name"))||
+      labels.find(v=>!looksLikeDate(v)&&v.length<=128&&!/^(?:微信公众平台|广告|·|来源[:：]?)$/.test(v))||"")
+      .replace(/^(?:来源|公众号|微信号)\s*[：:]\s*/,"").trim();
     if(!account||account.length>128)continue;
-    let url="";
-    try{
-      const raw=title.getAttribute("href")||title.getAttribute("data-url");
-      if(raw&&raw.length<6000){
-        const u=new URL(raw,href);
-        if(u.hostname==="mp.weixin.qq.com"&&/^https?:$/.test(u.protocol)&&!u.username&&!u.password)url=u.href;
-      }
-    }catch{}
-    rows.push({account,title:text(title).slice(0,512),url,date:labels.find(looksLikeDate)||text(card.querySelector("time"))});
+    const urls=addresses(title,anchors.find(el=>logged(el,"summary")),card.querySelector(".img-box a"));
+    const when=card.querySelector("time");
+    rows.push({account,title:text(title).slice(0,512),url:urls[0]||"",urls,
+      date:when?.getAttribute("datetime")||labels.find(looksLikeDate)||text(when)});
     if(rows.length>=100)break;
   }
   // Each byline must belong to a result. The header has a misleading
@@ -58,18 +72,7 @@ function readWxSearch(root=document,href=location.href){
     const when=card.querySelector(".s-p time,.s-p .s2,.s-p .time,.article-info time,.source-info time");
     const date=when?.getAttribute("datetime")||text(when).match(/timeConvert\(\s*["'](\d{10,13})["']/)?.[1]||text(when).slice(0,60);
     // Resolve relative URLs against the search page, never the extension's URL.
-    const urls=[];
-    for(const candidate of [a,card.querySelector(".img-box a")]){
-      if(!candidate)continue;
-      for(const key of ["href","data-url","data-href"]){
-        const value=candidate.getAttribute(key);
-        if(!value||value.length>6000)continue;
-        try{
-          const u=new URL(value,url);
-          if(["http:","https:"].includes(u.protocol)&&["weixin.sogou.com","mp.weixin.qq.com"].includes(u.hostname)&&!u.username&&!u.password)urls.push(u.href);
-        }catch{}
-      }
-    }
+    const urls=addresses(a,card.querySelector(".img-box a"));
     rows.push({account,title:text(a).slice(0,512),url:urls[0]||"",urls,date});
     if(rows.length>=100)break;
   }
@@ -147,7 +150,8 @@ const WxBrowser=(()=>{
     const rows=[],unlinked=[];
     for(const row of data.rows||[]){
       if(!row.account)continue;
-      const url=[row.url,...(row.urls||[])].map(W.resultLink).find(Boolean);
+      const fields=[row.url,...(row.urls||[])];
+      const url=fields.map(W.link).find(Boolean)||fields.map(W.resultLink).find(Boolean);
       const clean={account:row.account,title:row.title,date:row.date,url:url||""};
       (url?rows:unlinked).push(clean);
     }

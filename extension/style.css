@@ -265,5 +265,7 @@ dialog.feature{max-height:91dvh;width:min(548px,95vw);overflow:auto;scrollbar-wi
 #wxLibrary #wxStatus{color:#286354;background:#f2f8f5;padding:9px 11px;border-radius:8px;white-space:pre-line}
 #wxLibrary #wxStatus:empty{display:none}
 #wxLibrary #wxStatus.wxError{color:#904515;background:#fff3e9}
+#wxFillPanel{padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+#wxLibrary #wxFillPanel p{margin:6px 0 0}
 #wxIssues{white-space:pre-line;max-height:130px;overflow:auto}
 @media(max-width:820px){#wxLibrary .wxColumns{grid-template-columns:minmax(0,1fr)}#wxLibrary{padding:14px}}
