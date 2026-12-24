@@ -70,6 +70,9 @@ class Tests {
         Check(Search.AddressField("原文地址：https://mp.weixin.qq.com/s/ABCDE?token=hidden")=="https://mp.weixin.qq.com/s/ABCDE");
         Check(Search.AddressField("https://mp.weixin.qq.com/s/test1\nhttps://mp.weixin.qq.com/s/test2")=="");
         Check(Search.AddressField("https://example.org/?next=https://mp.weixin.qq.com/s/test1")=="");
+        Check(Search.CardAddress("往期通讯 阅读 88原文链接：https://mp.weixin.qq.com/s/text-permalink?sessionid=omit")=="https://mp.weixin.qq.com/s/text-permalink");
+        Check(Search.CardAddress("往期通讯 阅读 88推荐：https://mp.weixin.qq.com/s/ABCDE")=="");
+        Check(Search.CardAddress("往期通讯 阅读 88原文链接：https://example.org/?next=https://mp.weixin.qq.com/s/ABCDE")=="");
         Check(Search.CardTitle("私信")=="");
         Check(Search.CardTitle("已关注 阅读 100")=="");
         Check(Search.CardTitle("展开合集")=="");

@@ -335,6 +335,25 @@ async function fixture(){
         $("wxFill").click();await idle();
         check(webCalls===1&&nativeSteps===5&&$("wxFillPanel").hidden&&!$("wxContinue").hidden&&
           !$("wxJson").disabled&&$("wxArticles").options.length===1,"refill "+$("wxStatus").textContent);
+        // A new title-only profile can be completed after the list has
+        // closed. Neither the public search nor WeChat should be invoked.
+        const manualPost={...missingPost,title:"原文补全示例"};
+        WxDesktop.history=async()=>{
+          nativeSteps++;
+          return {code:"history_page",account:"微信示例",paging:1,scope,cursor:key,cards:[manualPost],end:true};
+        };
+        $("wxHistoryStart").click();await idle();
+        check(!$("wxDirectFill").hidden&&!$("wxFillPanel").hidden&&nativeSteps===6,"no WeChat recovery");
+        $("wxLinks").value="https://mp.weixin.qq.com/s/verified-public?sessionid=never";
+        WxBrowser.collect=async(row,queue)=>{
+          check(row.seed&&row.url==="https://mp.weixin.qq.com/s/verified-public","wrong WeChat seed");
+          const source=queue.inspect(row,{url:row.url,title:manualPost.title,date,account:"微信示例"});
+          if(source)queue.save({...q.results[0],title:manualPost.title},source);
+        };
+        $("wxLinkFill").click();await idle();
+        check(nativeSteps===6&&webCalls===1&&$("wxFillPanel").hidden&&$("wxContinue").hidden&&
+          !$("wxJson").disabled&&$("wxArticles").options.length===1,"WeChat recovery "+$("wxStatus").textContent);
+        $("wxLinks").value="";
       }finally{
         WxDesktop.authorizeHistory=allowHistory;WxDesktop.history=historyCall;WxHistory.run=readHistory;
         WxDesktop.request=ask;WxBrowser.query=webQuery;WxBrowser.collect=collect;$("wxDesktop").open=false;

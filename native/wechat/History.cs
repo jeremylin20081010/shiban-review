@@ -158,6 +158,14 @@ namespace Shiban {
             }
             return found;
         }
+        // Chromium may flatten the title, counters and nested URL into
+        // one accessible button name. Require an explicit terminal label
+        // after a recognized article counter and a single URL.
+        internal static string CardAddress(string name){
+            if(CardTitle(name)==""||Regex.Matches(name,@"https?://",RegexOptions.IgnoreCase).Count!=1)return "";
+            var suffix=Regex.Match(name,@"阅读(?:量)?\s*[:：]?\s*(?:\d|万)[^:：/]*(?:文章链接|原文链接|原文地址)\s*[:：]\s*(https?://[^\s]+)\s*$",RegexOptions.IgnoreCase);
+            return suffix.Success?AddressField(suffix.Groups[1].Value):"";
+        }
         static string AddressOf(IUIAutomationElement e){
             string found="";
             foreach(int property in LinkProperties){
@@ -232,7 +240,9 @@ namespace Shiban {
                 if(type!=Button&&type!=Link)continue;
                 string title=CardTitle(name);
                 string url=AddressOf(e);
-                if(url=="")url=AddressField(name);
+                string inline=title==""?AddressField(name):CardAddress(name);
+                if(url!=""&&inline!=""&&url!=inline){a.ambiguous++;continue;}
+                if(url=="")url=inline;
                 bool plain=title=="";
                 if(plain&&type==Link&&url!=""&&date!=""){
                     if(BindChild(a,e,date,url))continue;
