@@ -78,7 +78,7 @@ namespace Shiban {
                 if(!Truth(ui.CompareElements(now,window.doc))||Scope(window,now)!=scope||Label(now)!=account)throw new Stop("history_changed");
                 window.Guard();
             }
-            internal object Page(bool moved=false){
+            internal object Page(bool moved=false,string stall="",bool seekingTop=false){
                 var safe=cards.FindAll(c=>!c.duplicate);
                 if(safe.Count==0&&!end)throw new Stop("history_cards");
                 // A virtual list may already be at the last screen when the
@@ -91,7 +91,7 @@ namespace Shiban {
                     Check();
                 }
                 return new{version=1,revision=2,code="history_page",scope=scope,account=account,cards=safe,needTop=needTop,
-                    skipped=ambiguous+unparsed,end=end,paging=1,cursor=Cursor(),moved=moved};
+                    skipped=ambiguous+unparsed,end=end,paging=1,cursor=Cursor(),moved=moved,stall=stall,seekingTop=seekingTop};
             }
         }
         static IUIAutomationElement CurrentDoc(Panel p){
@@ -242,6 +242,19 @@ namespace Shiban {
             list.SetScrollPercent(-1,target);
             verify();
         }
+        // Some Chromium providers accept an absolute position without moving.
+        // Ask only the same list to move a page. No simulated key or pointer.
+        static void RelativePage(IUIAutomationScrollPattern list,bool up,Action verify){
+            if(list==null||Truth(ui.AutoSetFocus))throw new Stop("history_scroll");
+            // UIA ScrollAmount: 2 NoAmount, 0 LargeDecrement, 3 LargeIncrement.
+            verify();
+            list.Scroll((ScrollAmount)2,(ScrollAmount)(up?0:3));
+            verify();
+        }
+        internal static double RearmPosition(double view){
+            if(!(view>0&&view<100))throw new Stop("history_scroll");
+            return Math.Max(0,100-Math.Min(35,40*view/(100-view)));
+        }
         static object PageStep(Profile page,string cursor,string direction){
             page.Check();
             bool top=direction=="top";
@@ -250,27 +263,65 @@ namespace Shiban {
             if(page.Cursor()!=cursor||(!top&&page.end))return page.Page();
             var list=ListScroll(page.window.doc,page.cards);
             if(list==null)throw new Stop("history_scroll");
+            return AdvanceList(list,cursor,top,page.Check,()=>Scan(Bound(page.window,page.account,page.scope)));
+        }
+        static object AdvanceList(IUIAutomationScrollPattern list,string cursor,bool top,Action verify,Func<Profile> capture){
+            verify();
             double before=list.CurrentVerticalScrollPercent;
-            double target=NextScroll(before,list.CurrentVerticalViewSize,top);
-            if(top&&before<0.01)return page.Page();
-            if(Math.Abs(target-before)>0.00001){
-                try{MoveList(list,target,page.Check);}
+            double view=list.CurrentVerticalViewSize;
+            double target=NextScroll(before,view,top);
+            if(top&&before<0.1)return capture().Page();
+            bool relative=false;
+            // A second command at 100% used to do nothing. Back away a
+            // fraction of the viewport, then re-enter the lazy-load zone.
+            if(!top&&before>=99.99){
+                target=100;
+                try{MoveList(list,RearmPosition(view),verify);}
+                catch(COMException){verify();}
+                Thread.Sleep(350);
+                verify();
+                var checkpoint=capture();
+                if(checkpoint.end)return checkpoint.Page();
+                // A late append may have arrived while re-arming. Do not
+                // scroll past it. A transient virtualized slice is also kept.
+                if(checkpoint.Cursor()!=cursor)return checkpoint.Page(true);
+            }
+            try{MoveList(list,target,verify);}
+            catch(COMException){
+                verify();
+                try{RelativePage(list,top,verify);relative=true;}
                 catch(COMException){throw new Stop("history_scroll");}
             }
-            // The list may scroll synchronously but append articles later.
-            for(int i=0;i<9;i++){
-                Thread.Sleep(i==0?250:370);
-                page.Check();
-                var fresh=Scan(Bound(page.window,page.account,page.scope));
-                var changed=fresh.Cursor()!=cursor;
-                double now;
+            Profile fresh=null;
+            double now=before;
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            for(int i=0;i<7;i++){
+                Thread.Sleep(i==0?280:400);
+                verify();
+                fresh=capture();
+                bool changed=fresh.Cursor()!=cursor;
                 try{now=list.CurrentVerticalScrollPercent;}
-                catch(COMException){if(changed)return fresh.Page(true);throw new Stop("history_scroll");}
-                if(top&&now>=0&&now<0.1)return fresh.Page(true);
+                catch(COMException){
+                    if(changed)return fresh.Page(true,"",top);
+                    throw new Stop("history_scroll");
+                }
+                if(!(now>=0&&now<=100))throw new Stop("history_scroll");
+                if(top&&now<0.1)return fresh.Page(true);
                 if(!top&&(changed||fresh.end))return fresh.Page(true);
                 if(!top&&now>before+0.00001&&now<99.99)return fresh.Page(true);
+                if(top&&(changed||now<before-0.00001))return fresh.Page(true,"",true);
+                if(elapsed.ElapsedMilliseconds>=6500)break;
+                if(!relative&&i==1&&(top||now<99.99)){
+                    // Rebind in case the original scroll provider was replaced.
+                    if(fresh.window!=null)list=ListScroll(fresh.window.doc,fresh.cards);
+                    try{RelativePage(list,top,verify);}
+                    catch(COMException){throw new Stop("history_scroll");}
+                    relative=true;
+                }
             }
-            throw new Stop("history_stalled");
+            // Preserve rows including addresses revealed after the first
+            // scan, and let Chrome recheck asynchronously outside this host.
+            return fresh.Page(false,top?"top":now>=99.99?"bottom":"stationary");
         }
         internal static object History(string account,string scope,string direction=null,string cursor=null){
             if((account??"").Length>128||(!String.IsNullOrEmpty(scope)&&

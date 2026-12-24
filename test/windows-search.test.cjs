@@ -6,13 +6,16 @@ test("background helper uses a bounded public search scope, no global input or d
   const src=["Host.cs","Search.cs","History.cs"].map(p=>fs.readFileSync(path.join(cwd,p),"utf8")).join("\n");
   assert.doesNotMatch(src,/SendInput|SendKeys|SendMessage|PostMessage|SetCursorPos|SetForegroundWindow|SetActiveWindow|BringWindowToTop|ShowWindow|keybd_event|mouse_event|GetClipboard|Clipboard\.|SetFocus\(|CopyFromScreen|PrintWindow|OpenProcess|ReadProcessMemory|HttpClient|WebClient|Process\.Start/);
   // The installer writes its own NativeMessagingHosts registry value once.
-  // The only UIA write is one guarded list scroll.
+  // Only the two guarded methods may write a list position.
   const registration='entry.SetValue("",Manifest,RegistryValueKind.String);';
   assert.equal(src.split(registration).length,2);
   const scroll="list.SetScrollPercent(-1,target);";
   assert.equal(src.split(scroll).length,2);
   assert.match(src,/verify\(\);\s*list\.SetScrollPercent\(-1,target\);\s*verify\(\);/);
-  assert.doesNotMatch(src.replace(registration,"").replace(scroll,""),/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
+  const relative="list.Scroll((ScrollAmount)2,(ScrollAmount)(up?0:3));";
+  assert.equal(src.split(relative).length,2);
+  assert.match(src,/verify\(\);\s*list\.Scroll\([^;]+\);\s*verify\(\);/);
+  assert.doesNotMatch(src.replace(registration,"").replace(scroll,"").replace(relative,""),/\.(?:SetValue|Invoke|Select|Scroll|ScrollIntoView|SetScrollPercent|DoDefaultAction|SetFocus|Toggle|Expand|Collapse)\s*\(/);
   // The sole child process belongs to the installer's explicit self-test,
   // targets only its verified, fixed installation and receives a ping.
   const verify=src.slice(src.indexOf("internal static void Verify("),src.indexOf("static void Setup("));
@@ -68,7 +71,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
   const ping=invoke("ping");
   assert.equal(ping.status,0);
   assert.equal(ping.stdout.readUInt32LE(0),ping.stdout.length-4);
-  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1,paging:1});
+  assert.deepEqual(JSON.parse(ping.stdout.subarray(4)),{version:1,revision:2,code:"connected",history:1,searchProbe:1,passive:1,paging:1,recovery:1});
   assert.equal(invoke("ping",caller.replace("aaaa","bbbb")).status,2);
   for(const command of ["unknown","history","search","profile_scroll"])assert.equal(JSON.parse(invoke(command).stdout.subarray(4)).code,"request");
   const dll=path.join(tmp,"ShibanUIA.dll");
@@ -252,6 +255,24 @@ test("UI Automation recognizes the blank search form and rejects the toolbar on 
       assert.deepEqual(Object.keys(row).sort(),["date","key","title","url"]);
       assert.match(row.key,/^[A-F0-9]{64}$/);
     }
+    // Loading only starts on a fresh bottom transition. A passive wait or
+    // setting scrollTop to the existing maximum cannot pass this test.
+    const lazy='<div role="tab" aria-selected="true">文章</div><div>今天</div>'+
+      Array.from({length:10},(_,i)=>'<button style="display:block;height:50px">测试图文'+i+' 阅读 2</button>').join("");
+    await execute('const region=document.querySelector("[role=region]");region.innerHTML='+JSON.stringify(lazy)+';region.scrollTop=region.scrollHeight;');
+    await execute(`const region=document.querySelector("[role=region]");
+      let leftBottom=false,started=false;
+      region.addEventListener("scroll",()=>{
+        if(region.scrollTop+region.clientHeight<region.scrollHeight-2){leftBottom=true;return}
+        if(leftBottom&&!started){
+          started=true;
+          setTimeout(()=>region.insertAdjacentHTML("beforeend","<div>昨天</div><button>延迟加载 阅读 9</button>"),550);
+        }
+      });`);
+    const appended=JSON.parse(await read());
+    assert.equal(appended.cards.length,11);
+    assert.equal(appended.cards.at(-1).title,"延迟加载");
+    assert.equal(await execute('return document.activeElement.id==="unchanged"'),true);
   },{binary:process.env.SHIBAN_TEST_CHROME,args:["--force-renderer-accessibility"]},false);
 });
 test("window check never sends a keyword or executes search, and explains old helpers",async()=>{

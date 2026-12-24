@@ -68,6 +68,8 @@ class Tests {
         Check(Search.NextScroll(0,20,false)==20);
         Check(Search.NextScroll(95,20,false)==100);
         Check(Search.NextScroll(95,20,true)==0);
+        Check(Search.RearmPosition(20)==90);
+        Check(Search.RearmPosition(90)==65);
         try{Search.NextScroll(1,0,false);Check(false);}catch(Stop e){Check(e.Message=="history_scroll");}
         const string profile="weixin://resourceid/SubscriptionProfile/profile.html?userName=gh_example";
         Check(Search.ProfileKey(profile).Length==64);
@@ -153,8 +155,28 @@ namespace Shiban {
             var list=ListScroll(doc,profile.cards);
             if(list==null)throw new Exception("no common list provider");
             var front=GetForegroundWindow();
-            MoveList(list,50,()=>{if(GetForegroundWindow()!=front)throw new Exception("focus changed");});
-            var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(profile.Page());
+            Action guard=()=>{if(GetForegroundWindow()!=front)throw new Exception("focus changed");};
+            object answer;
+            if(profile.cards.Count==10&&!profile.end){
+                if(list.CurrentVerticalScrollPercent<99.99)throw new Exception("fixture did not start at bottom");
+                answer=AdvanceList(list,profile.Cursor(),false,guard,()=>{
+                    guard();
+                    var fresh=new Profile{account=profile.account,scope=profile.scope};
+                    ReadCards(fresh,Find(doc,TextType,Button,Tab,Link),new DateTime(2026,12,21));
+                    guard();
+                    return fresh;
+                });
+            }else{
+                MoveList(list,50,guard);
+                System.Threading.Thread.Sleep(250);
+                var before=list.CurrentVerticalScrollPercent;
+                RelativePage(list,false,guard);
+                System.Threading.Thread.Sleep(350);
+                guard();
+                if(list.CurrentVerticalScrollPercent<=before)throw new Exception("relative page did not move");
+                answer=profile.Page();
+            }
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(answer);
             Console.OutputEncoding=new System.Text.UTF8Encoding(false);
             Console.WriteLine(json);
         }

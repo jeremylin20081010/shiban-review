@@ -53,7 +53,7 @@ const WxDesktop=(()=>{
       if(reply.code==="search_ready")return "已识别独立搜一搜窗口。搜索框和提交按钮可用，未更改内容。";
       throw Error("WX-33 · 无法识别窗口检测回复。请同步插件、关闭旧窗口并更新助手。");
     }
-    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{}),...(reply.passive===1?{passive:true}:{}),...(reply.paging===1?{paging:true}:{})}:true;
+    if(!word&&reply.code==="connected")return reply.history===1?{history:true,...(reply.searchProbe===1?{searchProbe:true}:{}),...(reply.passive===1?{passive:true}:{}),...(reply.paging===1?{paging:true}:{}),...(reply.recovery===1?{recovery:true}:{})}:true;
     if(!word||reply.code!=="ok")throw Error("WX-33 · 无法识别助手状态。请同步插件、关闭旧窗口并更新助手。");
     if(!Array.isArray(reply.accounts)||!Array.isArray(reply.links))throw Error("WX-34 · 账号或原文列表格式异常。请核对插件和助手版本。");
     const names=[...new Set(reply.accounts.slice(0,40).filter(x=>typeof x==="string"&&x.length<=64&&

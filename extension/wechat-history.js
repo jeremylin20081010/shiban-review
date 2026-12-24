@@ -158,7 +158,17 @@ const WxHistory=(()=>{
   }
   // Never navigate away from a profile. The host checks the profile identity
   // and list cursor again immediately before moving its scroll position.
-  async function scan(t,h,period,{W,call,signal,update},notes){
+  async function delay(signal,wait,kind,ms){
+    signal.throwIfAborted();
+    if(wait)await wait(kind);
+    else await new Promise(resolve=>{
+      const finish=()=>{clearTimeout(id);signal.removeEventListener("abort",finish);resolve()};
+      const id=setTimeout(finish,ms);
+      signal.addEventListener("abort",finish,{once:true});
+    });
+    signal.throwIfAborted();
+  }
+  async function scan(t,h,period,{W,call,signal,update,wait},notes){
     const r=t.report;
     const finish=(coverage,reason="")=>{
       r.coverage=coverage;
@@ -181,7 +191,9 @@ const WxHistory=(()=>{
       notes.push("当前助手只支持读取已加载的文章。请单独更新 Windows 助手后再试。");
       return finish("旧版助手，仅已加载列表");
     }
-    let unchanged=0;
+    let unchanged=0,retries=0;
+    r.stopReason="";
+    r.scrollRetries=r.scrollRetries||0;
     for(let step=0;step<400;step++){
       signal.throwIfAborted();
       // Do not stop on the first occurrence of the starting day. The next
@@ -191,20 +203,41 @@ const WxHistory=(()=>{
         rows.every((x,i)=>!i||x.date<=rows[i-1].date))return finish("已翻过开始日");
       const direction=t.atTop?"older":"top",cursor=page.cursor;
       update("后台翻页 · "+t.name+" · 已识别 "+r.cards+" 篇"+(rows.length?" · 当前至 "+rows.at(-1).date:""));
+      let stall="";
+      const count=t.visible.size;
       try{page=await call({account:t.name,scope:t.scope,direction,cursor},signal)}
       catch(e){
         signal.throwIfAborted();
-        if(!["history_stalled","history_scroll","history_limit"].includes(e.code))throw e;
-        return finish("列表未读完",e.message);
+        if(e.code==="history_stalled")stall="legacy";
+        else if(["history_scroll","history_limit"].includes(e.code))return finish("列表未读完",e.message);
+        else throw e;
       }
+      signal.throwIfAborted();
+      if(!stall){
+        if(page?.paging!==1||page.code!=="history_page")invalid();
+        rows=remember(t,page,W);
+        if(["bottom","top","stationary"].includes(page.stall))stall=page.stall;
+        if(!stall&&direction==="top"){
+          t.atTop=!page.seekingTop&&(page.moved===true||cursor===page.cursor);
+          if(t.atTop)retries=0;
+        }else if(!stall&&!page.end&&page.cursor===cursor){
+          if(!page.moved||++unchanged>=50)stall="stationary";
+        }else unchanged=0;
+      }
+      if(t.visible.size>count)retries=0;
+      if(!stall)continue;
+      const detail={bottom:"已滚到列表底部，微信未追加文章",stationary:"列表位置没有继续前移",top:"微信列表未能回到顶部",
+        legacy:"旧助手未读到下一批，请更新 Windows 助手"}[stall];
+      if(retries>=1)return finish("列表未读完","WX-53 · "+detail+"。已保留 "+r.cards+" 篇的列表，可继续翻页。");
+      retries++;r.scrollRetries++;
+      update("列表暂未更新，正在复查「"+t.name+"」并重试翻页…");
+      await delay(signal,wait,"paging",1800);
+      page=await call({account:t.name,scope:t.scope},signal);
       signal.throwIfAborted();
       if(page?.paging!==1||page.code!=="history_page")invalid();
       rows=remember(t,page,W);
-      if(direction==="top"){
-        t.atTop=page.moved===true||cursor===page.cursor;
-      }else if(!page.end&&page.cursor===cursor){
-        if(!page.moved||++unchanged>=50)return finish("列表未读完","没有加载到更早文章，可稍后点继续。");
-      }else unchanged=0;
+      if(t.visible.size>count)retries=0;
+      unchanged=0;
     }
     return finish("列表未读完","已到单轮滚动上限，点继续可从当前列表接着查。");
   }
