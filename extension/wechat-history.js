@@ -168,7 +168,7 @@ const WxHistory=(()=>{
     });
     signal.throwIfAborted();
   }
-  async function scan(t,h,period,{W,call,signal,update,wait},notes){
+  async function scan(t,h,period,{W,call,signal,update,wait},notes,readPage){
     const r=t.report;
     const finish=(coverage,reason="")=>{
       r.coverage=coverage;
@@ -225,7 +225,13 @@ const WxHistory=(()=>{
         }else unchanged=0;
       }
       if(t.visible.size>count)retries=0;
-      if(!stall)continue;
+      if(!stall){
+        // Checkpoint the current set before the next scroll can replace the
+        // virtualized rows. Never depend on opening/returning inside WeChat.
+        if(t.atTop&&(direction==="top"||page.cursor!==cursor||rows.some(x=>x.url&&!t.links.has(W.identity(x.url)))))
+          await readPage();
+        continue;
+      }
       const detail={bottom:"已滚到列表底部，微信未追加文章",stationary:"列表位置没有继续前移",top:"微信列表未能回到顶部",
         legacy:"旧助手未读到下一批，请更新 Windows 助手"}[stall];
       if(retries>=1)return finish("列表未读完","WX-53 · "+detail+"。已保留 "+r.cards+" 篇的列表，可继续翻页。");
@@ -240,6 +246,83 @@ const WxHistory=(()=>{
       unchanged=0;
     }
     return finish("列表未读完","已到单轮滚动上限，点继续可从当前列表接着查。");
+  }
+  async function direct(job,t,{W,signal,drain}){
+    signal.throwIfAborted();
+    const rows=[...t.visible.values()];
+    enqueue(job,t,rows,[],W);
+    if(!t.seeded&&job.timeline.accounts.length===1&&t.name){
+      t.seeded=true;
+      for(const raw of job.timeline.seeds||[]){
+        const url=W.link(raw);
+        if(!url)continue;
+        const id=new URL(url).searchParams.get("__biz");
+        if(t.biz&&id&&t.biz!==id)continue;
+        job.queue.add({url,seed:true,fromHistory:true},t.name);
+      }
+    }
+    if(job.queue.todo.length)await drain();
+    reconcile(t,job.queue,W);
+  }
+  // Links inside a verified WeChat article are only hints. Resolve a URL
+  // against a single dated profile row, never crawl a site's arbitrary links.
+  async function related(job,t,options){
+    const {W,signal,drain,I,update}=options,q=job.queue;
+    const extract=options.articleLinks||(typeof WxArchive!=="undefined"&&WxArchive.articleLinks);
+    const r=t.report;
+    if(!r.missing||!t.scope)return;
+    t.refs??=new Map();
+    t.inspected??=new WeakSet();
+    const rows=[...t.visible.values()],titles=new Map();
+    for(const x of rows){
+      const name=W.normalize(x.title);
+      titles.set(name,titles.has(name)?null:x);
+    }
+    function addRefs(links){
+      for(const ref of links){
+        const name=W.normalize(ref.title),url=W.link(ref.url);
+        if(!url||!name||!titles.get(name))continue;
+        const id=new URL(url).searchParams.get("__biz");
+        if(t.biz&&id&&t.biz!==id)continue;
+        if(!t.refs.has(name))t.refs.set(name,new Map());
+        t.refs.get(name).set(W.identity(url),url);
+      }
+    }
+    if(I?.related&&!t.savedRefs){
+      try{t.savedRefs=await I.related(t.name,signal)}
+      catch{signal.throwIfAborted();t.savedRefs=[];q.notes.push("本机往期链接暂不可用。")}
+    }
+    addRefs(job.timeline.publicHints||[]);
+    addRefs(t.savedRefs||[]);
+    const period=q.summary().period;
+    while(r.missing){
+      signal.throwIfAborted();
+      const saved=new Set();
+      for(const a of q.results){
+        if(W.normalize(a.source.account)!==W.normalize(t.name))continue;
+        saved.add(rowKey({title:a.title,date:a.source.date},W));
+        if(!extract||!a.original?.html||t.inspected.has(a))continue;
+        t.inspected.add(a);
+        try{addRefs(extract(a.original.html))}catch{q.notes.push("一篇微信原文未能提取往期链接。")}
+      }
+      let added=0;
+      for(const x of rows){
+        const k=rowKey(x,W),name=W.normalize(x.title);
+        if(x.url||!W.within(x.date,period)||!titles.get(name)||saved.has(k)||t.matched?.has(k))continue;
+        const refs=t.refs.get(name);
+        if(refs?.size!==1)continue;
+        const url=[...refs.values()][0];
+        if(t.links.has(W.identity(url)))continue;
+        t.extra.push({...x,url,via:"related"});
+        added++;
+      }
+      if(!added)break;
+      update("从微信原文中匹配到 "+added+" 条往期链接，正在核对署名和日期…");
+      enqueue(job,t,rows,(t.index||[]).concat(t.extra),W);
+      if(!q.todo.length)break;
+      await drain();
+      reconcile(t,q,W);
+    }
   }
   function titleHits(t,x,data,W){
     const hits=new Map(),target=W.normalize(x.title);
@@ -260,7 +343,8 @@ const WxHistory=(()=>{
     }
     return {hits,unusable};
   }
-  async function byTitle(t,rows,job,{W,signal,lookup,update,wait,drain}){
+  async function byTitle(t,rows,job,options){
+    const {W,signal,lookup,update,wait,drain}=options;
     const q=job.queue,period=q.summary().period;
     const found=new Set(t.index.map(x=>rowKey(x,W)));
     for(const a of q.results){
@@ -308,6 +392,8 @@ const WxHistory=(()=>{
       // Read temporary search URLs before sending the next query.
       enqueue(job,t,rows,t.index.concat(t.extra),W);
       if(q.todo.length)await drain();
+      reconcile(t,q,W);
+      await related(job,t,options);
     }
   }
   // Report what was actually saved, separately from discovery and routing.
@@ -330,6 +416,8 @@ const WxHistory=(()=>{
         article.original.images?.some(i=>!i.dataUrl)?"部分图片仅保留链接":"";
       if(reason)gaps.push({title:x.title,date:x.date,reason});
     }
+    r.direct=[...t.visible.values()].filter(x=>x.url&&(!x.date||W.within(x.date,period))).length;
+    r.related=t.extra.filter(x=>x.via==="related"&&found.has(rowKey(x,W))).length;
     r.inRange=[...t.visible.values()].filter(x=>W.within(x.date,period)).length;
     r.lookedUp=t.tried.size;
     r.archived=saved;
@@ -354,6 +442,8 @@ const WxHistory=(()=>{
         const rows=[...t.visible.values()];
         enqueue(job,t,rows,t.index.concat(t.extra),W);
         if(q.todo.length)await drain();
+        reconcile(t,q,W);
+        await related(job,t,options);
         const warning=await byTitle(t,rows,job,options);
         if(warning){q.notes.push(warning);break}
       }
@@ -369,14 +459,6 @@ const WxHistory=(()=>{
     job.done=false;
     try{
       if(q.todo.length||job.pages.length)await drain();
-      if(useFeeds&&!h.updated){
-        update("正在更新公开目录，关键词只在本机匹配…");
-        try{
-          const missed=await I.update(signal);
-          if(missed.length)q.notes.push(missed.join("、")+" 目录未更新，使用本机记录。");
-        }catch(e){if(signal.aborted)throw e;q.notes.push("目录更新失败，将使用已有索引。")}
-        h.updated=true;
-      }
       if(I&&h.catalog&&!online&&!h.warned){
         h.warned=true;q.notes.push("未获公开订阅权限，本次只使用微信已提供的链接和本机索引。");
       }
@@ -385,10 +467,29 @@ const WxHistory=(()=>{
         const t=h.accounts[h.next],r=t.report;
         r.status="后台检查中";
         update("正在核对"+(t.name?"「"+t.name+"」":"当前公开页面")+"…");
-        if(!t.scanned)await scan(t,h,q.summary().period,options,q.notes);
+        const readPage=()=>direct(job,t,options);
+        if(!t.scanned)await scan(t,h,q.summary().period,options,q.notes,readPage);
+        await readPage();
         const visible=[...t.visible.values()];
-        if(!t.index)t.index=await sources(I,W,t,useFeeds,signal,q.notes);
-        if(h.web&&lookup&&!t.webDone){
+        await related(job,t,options);
+        const needMore=()=>!!(r.missing||r.skipped||!["已翻过开始日","已看到列表末尾"].includes(r.coverage));
+        if(needMore()&&useFeeds&&!h.updated){
+          update("正在更新公开目录，关键词只在本机匹配…");
+          try{
+            const missed=await I.update(signal);
+            if(missed.length)q.notes.push(missed.join("、")+" 目录未更新，使用本机记录。");
+          }catch(e){if(signal.aborted)throw e;q.notes.push("目录更新失败，将使用已有索引。")}
+          h.updated=true;
+        }
+        if(!t.index||(!t.usedFeeds&&useFeeds&&needMore())){
+          t.usedFeeds=useFeeds&&needMore();
+          t.index=await sources(I,W,t,t.usedFeeds,signal,q.notes);
+        }
+        enqueue(job,t,visible,t.index.concat(t.extra),W);
+        if(q.todo.length)await drain();
+        reconcile(t,q,W);
+        await related(job,t,options);
+        if(needMore()&&h.web&&lookup&&!t.webDone){
           update("正在从搜狗微信补充「"+t.name+"」的公开文章…");
           const extra=await supplement(lookup,t.name,W,signal,q.notes);
           const existing=new Set(t.index.concat(visible.filter(x=>x.url)).map(x=>rowKey(x,W)));
@@ -400,10 +501,10 @@ const WxHistory=(()=>{
         }
         signal.throwIfAborted();
         enqueue(job,t,visible,t.index.concat(t.extra),W);
+        if(q.todo.length)await drain();
+        reconcile(t,q,W);
         if(h.titles&&lookup&&r.missing){
-          // Finish known articles before starting optional searches. An
-          // interrupted lookup can be resumed without repeating prior ones.
-          if(q.todo.length)await drain();
+          await related(job,t,options);
           const warning=await byTitle(t,visible,job,options);
           if(warning)q.notes.push(warning);
         }

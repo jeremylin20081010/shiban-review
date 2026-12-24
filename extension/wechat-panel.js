@@ -45,6 +45,7 @@
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
     for(const {report:r} of job.timeline?.accounts||[]){
       coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表"+(r.listOldest?"（"+r.listOldest+" 至 "+r.listNewest+"）":"")+" · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
+      if(r.cards)coverage.push("微信列表直链 "+(r.direct||0)+" 篇 · 微信关联链接已归档 "+(r.related||0)+" 篇");
       if(r.inRange)coverage.push("范围内 "+r.inRange+" 篇 · 已归档 "+r.archived+" 篇 · 逐篇补查过 "+r.lookedUp+" 篇 · 翻页重试 "+(r.scrollRetries||0)+" 次");
       if(r.stopReason)coverage.push(r.stopReason);
       for(const gap of r.gaps||[])coverage.push(gap.date+" · "+gap.title+" · "+gap.reason);
@@ -213,6 +214,11 @@
     if(!resume&&(history||names.length)){
       const selected=history?[$("wxHistorySource").value]:names;
       WxHistory.create(batch,selected,$("wxCatalog").checked);
+      // Public links explicitly provided by the author or returned from the
+      // matching WeChat search. No clipboard or other browser tabs are read.
+      batch.timeline.seeds=history?manual:[];
+      batch.timeline.publicHints=[...accountMap.values()].filter(x=>x.a.rawLink)
+        .map(x=>({title:x.a.name,url:x.a.seeds[0]?.url}));
     }
     if(batch.timeline&&!fill){
       batch.timeline.auto=$("wxAutoPages").checked;
@@ -268,7 +274,7 @@
     controls();refresh("正在整理索引…");
     const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
     if(job.timeline){
-      if(fill)await WxHistory.fill(job,{W,signal,update:refresh,drain,lookup});
+      if(fill)await WxHistory.fill(job,{W,I,signal,update:refresh,drain,lookup});
       else await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
       const reports=job.timeline.accounts.map(t=>t.report);
       const gaps=reports.reduce((n,r)=>n+r.gaps.length,0);
@@ -277,10 +283,12 @@
       const missing=reports.reduce((n,r)=>n+r.missing,0);
       const inRange=reports.reduce((n,r)=>n+(r.inRange||0),0);
       const queried=reports.reduce((n,r)=>n+(r.lookedUp||0),0);
+      const wechat=reports.reduce((n,r)=>n+(r.direct||0)+(r.related||0),0);
       const summary=[
         fill?"本轮补查结束。":"",
         stopped?"翻页已暂停。"+stopped.stopReason:reports.map(r=>r.name+" · "+r.coverage).join("，"),
         inRange?"范围内已识别 "+inRange+" 篇，"+missing+" 篇缺少原文链接。":"",
+        wechat?"从微信列表及关联文章定位 "+wechat+" 篇。":"",
         missing?(queried?"已逐篇补查 "+queried+" 篇，详情见覆盖报告。":"可点下方按钮直接补查，无需重试翻页。"):"",
         gaps>missing?(gaps-missing)+" 篇读取失败或排版、图片不完整。":"",
         job.queue.results.length?"可下载已读合集 JSON 或导入拾版。":missing?"":"尚未读到范围内的原文，请查看覆盖报告。"
@@ -310,7 +318,7 @@
         }
         signal.throwIfAborted();
         if(!searching){
-          status.textContent=data?.recovery?"助手已连接 · 后台翻页版（支持停滞重试）。":data?.paging?"助手已连接 · 旧版翻页助手。请更新 Windows 助手以修复 WX-53。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
+          status.textContent=data?.direct?"助手已连接 · 微信直链版（支持停滞重试）。":data?.recovery?"助手已连接 · 后台翻页版（支持停滞重试）。":data?.paging?"助手已连接 · 旧版翻页助手。请更新 Windows 助手以修复 WX-53。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
           return;
         }
         let library=[],cacheNote="";
@@ -407,7 +415,17 @@
     try{download(ArticleIO.file(value),name+".json")}
     catch{notice("合集超过容量或导出失败，请改用分篇 ZIP 或单篇 JSON。",true)}
   }
-  on("wxJson",()=>single(W.collection(job),fileName()));
+  on("wxJson",()=>action(async signal=>{
+    const {files,report,separate}=B.collectionFiles(job);
+    if(!separate){download(files[0],fileName()+".json");return}
+    const archive=new JSZip();
+    archive.file("report.json",JSON.stringify(report,null,2));
+    files.forEach((file,i)=>archive.file("collection-"+String(i+1).padStart(3,"0")+".json",file));
+    const blob=await archive.generateAsync({type:"blob"});
+    signal.throwIfAborted();
+    download(blob,fileName()+"-分卷.zip");
+    notice("合集较大，已分成 "+files.length+" 份 JSON。解压后可逐份打开，每篇文章与图片保持在同一份文件中。");
+  }));
   on("wxSingle",()=>single(selected(),selected().title.slice(0,60)||"微信文章"));
   on("wxZip",()=>action(async signal=>{
     if(!job?.queue.results.length)throw Error("请先读取至少一篇正文。");

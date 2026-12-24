@@ -94,15 +94,15 @@
       <div class="wxRow"><b>1　找公众号</b><span class="fill"></span><button class="text" id="wxReopen">打开已有合集</button></div>
       <input hidden type="file" id="wxFile" accept=".json">
       <div class="wxRow"><input id="wxKeyword" placeholder="账号名称或关键词，留空浏览目录" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜公众号</button></div>
-      <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><label><input id="wxWeb" type="checkbox" checked>搜狗微信补充</label></div>
-      <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。搜狗只补充公开文章署名，不能证明历史发文齐全。</p>
+      <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><label><input id="wxWeb" type="checkbox">搜狗微信补充</label></div>
+      <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。优先使用微信原文及本机索引。搜狗相关选项默认关闭。</p>
       <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
       <details id="wxDesktop">
         <summary>微信后台读取 · 自动翻页与图文归档</summary>
         <p>输入公众号名称，按回车或点「匹配公众号」。优先读取独立微信窗口已显示的同词结果，也可用完整账号名匹配索引。只匹配名称时不会翻页。</p>
         <div class="wxRow"><button id="wxNative" class="outline">匹配公众号</button><button id="wxPing" class="text">检测连接</button><button id="wxInspect" class="text">检测搜索窗口</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
         <label>拾版扩展 ID<input id="wxExtensionId" readonly spellcheck="false" aria-label="拾版扩展 ID"></label>
-        <p>检测连接应显示「后台翻页版」。旧助手需单独更新。助手不打开微信文章，不输入文字或操作聊天。</p>
+        <p>检测连接应显示「微信直链版」。旧助手需单独更新。助手不打开微信文章，不输入文字或操作聊天。</p>
         <p id="wxNativeStatus" role="status"></p>
         <div id="wxHistoryPanel">
           <label>历史来源<select id="wxHistorySource"><option value="">当前主页或已打开的推文</option></select></label>
@@ -110,7 +110,7 @@
           <label><input id="wxCatalog" type="checkbox" checked> 用免费公开订阅补充链接</label>
           <label><input id="wxHistorySearch" type="checkbox"> 同时用搜狗微信查找所选公众号的文章（发送账号名）</label>
           <label><input id="wxTitleSearch" type="checkbox"> 缺链接时逐篇补查（将账号名和公开标题发送至搜狗微信）</label>
-          <p>先在微信独立窗口打开目标公众号的「文章」，保持未最小化，切回拾版。选日期后点「读取微信历史」。Chrome 在后台标签页逐篇读取，缺失项列在覆盖报告。只有账号名称时仅能使用索引等补充来源。</p>
+          <p>先在微信独立窗口打开目标公众号的「文章」，保持未最小化，切回拾版。选日期后点「读取微信历史」。拾版会逐页读取微信直链，并匹配同一账号原文里的往期链接。缺少直链时可在下方补充一篇或多篇微信原文。</p>
         </div>
         <button id="wxPickLinks" class="text" hidden>选中本次原文链接</button>
       </details>
@@ -124,7 +124,7 @@
       <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
       <button class="text" id="wxMore" hidden>下一页公开搜索结果</button>
       <details><summary>补充微信原文链接</summary>
-        <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可和选中账号一起读取"></textarea>
+        <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可与「读取微信历史」一起使用"></textarea>
       </details>
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>

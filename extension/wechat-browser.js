@@ -101,6 +101,55 @@ function readWxHeader(){
   return {account,date,title,ready,url:location.href,canonical,shared,
     limited:!ready&&/环境异常|验证后|访问过于频繁|操作频繁|安全验证/.test(document.body.innerText.slice(0,700))};
 }
+// Runs in the isolated article frame. Keep class-based typography and
+// decoration separate from the original markup and from editor templates.
+function readWxBody(){
+      if(location.hostname!=="mp.weixin.qq.com")return "";
+      const body=document.getElementById("js_content");
+      if(!body)return "";
+      const copy=body.cloneNode(true);
+
+      for(const el of [copy,...copy.querySelectorAll("*")]){
+        for(const a of [...el.attributes]){
+          if(/^on|^srcdoc$/i.test(a.name))el.removeAttribute(a.name);
+          else if(/[?&](token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=/i.test(a.value))
+            el.setAttribute(a.name,a.value.replace(/([?&](?:token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=)[^&"'\s)]+/gi,"$1"));
+        }
+      }
+
+      const originals=[body,...body.querySelectorAll("*")],copies=[copy,...copy.querySelectorAll("*")];
+      const styles=new WeakMap(),appearance=[];
+      const textProps=["font-size","font-family","font-weight","font-style","letter-spacing","color","text-align","text-indent","line-height","text-decoration-line"];
+      const boxProps=["margin-top","margin-bottom","padding-top","padding-bottom","padding-left","padding-right","border-radius",
+        "border-top","border-bottom","border-left","border-right","background-color","background-size","background-repeat","background-position","background-image"];
+      let budget=512000;
+      for(let i=0;i<originals.length&&i<6000&&budget>0;i++){
+        const el=originals[i];
+        if(i&&!el.hasAttribute("class")&&!el.hasAttribute("id"))continue;
+        const style=getComputedStyle(el),parent=i?getComputedStyle(el.parentElement):null;
+        const pairs=[];
+        for(const prop of textProps.concat(boxProps)){
+          if(el.style?.getPropertyValue(prop))continue;
+          const v=style.getPropertyValue(prop);
+          if(!v||v.length>1024||/[;{}<>\\@]|(?:token|ticket|sessionid|cookie|auth|uin|key)=/i.test(v))continue;
+          if(textProps.includes(prop)){
+            if(parent&&parent.getPropertyValue(prop)===v)continue;
+          }else{
+            if(/^(0px|none|auto|repeat|0% 0%|rgba\(0, 0, 0, 0\))$|^0px none /.test(v))continue;
+            if(prop.startsWith("background-")&&prop!=="background-color"&&style.backgroundImage==="none")continue;
+          }
+          pairs.push([prop,v]);
+        }
+        const size=JSON.stringify(pairs).length;
+        if(pairs.length&&size<=budget){styles.set(copies[i],pairs);budget-=size}
+      }
+      for(const node of copy.querySelectorAll("script,form,input,noscript"))node.remove();
+      [copy,...copy.querySelectorAll("*")].forEach((node,i)=>{
+        const pairs=styles.get(node);
+        if(pairs)appearance.push([i,pairs]);
+      });
+      return {html:copy.outerHTML,appearance};
+}
 const WxBrowser=(()=>{
   const W=WxLibrary;
   const limited=()=>Object.assign(Error("页面需要验证或访问受限，已暂停。请在浏览器正常打开来源页核对后再继续。"),{pause:true});
@@ -119,22 +168,9 @@ const WxBrowser=(()=>{
   }
   async function archivePage(tabId,documentId,signal,allowed){
     const scope=documentId?{documentIds:[documentId]}:{frameIds:[0]};
-    const [frame]=await runOn(tabId,()=>{
-      if(location.hostname!=="mp.weixin.qq.com")return "";
-      const body=document.getElementById("js_content");
-      if(!body)return "";
-      const copy=body.cloneNode(true);
-      for(const node of copy.querySelectorAll("script,form,input,noscript"))node.remove();
-      for(const el of [copy,...copy.querySelectorAll("*")]){
-        for(const a of [...el.attributes]){
-          if(/^on|^srcdoc$/i.test(a.name))el.removeAttribute(a.name);
-          else if(/[?&](token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=/i.test(a.value))
-            el.setAttribute(a.name,a.value.replace(/([?&](?:token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie)=)[^&"'\s)]+/gi,"$1"));
-        }
-      }
-      return copy.outerHTML;
-    },[],scope);
-    return WxArchive.capture(frame?.result,signal,allowed);
+    const [frame]=await runOn(tabId,readWxBody,[],scope);
+    const data=frame?.result;
+    return WxArchive.capture(data?.html||"",signal,allowed,data?.appearance);
   }
   // One temporary tab per page. Never reuse or close an existing user tab.
   function articlePage(u){
@@ -352,12 +388,26 @@ const WxBrowser=(()=>{
       const source=queue.inspect(item,header);
       if(!source)return;
       if(header.account.length>128||header.title.length>512)throw Error("页面标题或账号名称异常");
-      const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
-      const capture=await readLayout(tabId,documentId,signal);
       const original=await archivePage(tabId,documentId,signal,allowed);
-      let prepared;
-      try{prepared=prepare(read?.result,header,capture)}
-      catch{
+      signal.throwIfAborted();
+      let reading,prepared;
+      try{
+        const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
+        reading=read?.result;
+      }catch{signal.throwIfAborted()}
+      const capture=await readLayout(tabId,documentId,signal);
+      try{prepared=prepare(reading,header,capture)}catch{}
+      if(!prepared?.article.layout.capture?.tree){
+        // An inactive Chromium tab may have incomplete layout. Re-measure
+        // the inert archived article at phone width without navigating again.
+        try{
+          const local=await WxArchive.measure(original);
+          const fallback=prepare(reading?.rows?.length?reading:local.reading,header,local.layout);
+          if(!prepared||fallback.article.layout.capture?.tree)prepared=fallback;
+        }catch{}
+        signal.throwIfAborted();
+      }
+      if(!prepared){
         const article=ShibanArticle.fromHtml(original.html,header.title);
         if(!article.blocks.length)throw Error("未能从原文提取有效图文");
         article.author=source.account;
@@ -366,6 +416,33 @@ const WxBrowser=(()=>{
       }
       saveOriginal(queue,prepared.article,source,prepared.style,original);
     });
+  }
+  // Serialize each post once. Splitting operates on UTF-8 Blob sizes, never
+  // cuts an article and keeps every part independently importable.
+  function collectionFiles(job,limit=ArticleIO.limit){
+    const report=W.report(job),files=[];
+    const items=[...job.queue.results].sort((a,b)=>b.source.date.localeCompare(a.source.date));
+    if(!items.length)throw Error("请先读取微信原文。");
+    const wrap=(chunks,info)=>new Blob(['{"schema":"shiban.collection","version":1,"report":',JSON.stringify(info),',"articles":[',...chunks,']}'],{type:"application/json;charset=utf-8"});
+    const whole=wrap([],report).size;
+    const meta={period:report.period,total:items.length};
+    const reserve=wrap([],{...meta,part:items.length,success:items.length}).size;
+    let bytes=0,parts=[];
+    function flush(){
+      files.push(wrap(parts,{...meta,part:files.length+1,success:(parts.length+1)/2}));
+      parts=[];bytes=0;
+    }
+    for(const article of items){
+      const blob=new Blob([JSON.stringify(article)]);
+      if(blob.size+reserve>limit)throw Error("一篇原文超过合集容量，请使用单篇导出。");
+      if(bytes+1+blob.size+reserve>limit&&parts.length)flush();
+      if(parts.length){parts.push(",");bytes++}
+      parts.push(blob);bytes+=blob.size;
+    }
+    const separate=files.length>0||whole+bytes>limit;
+    if(!separate)files.push(wrap(parts,report));
+    else flush();
+    return {files,report,separate};
   }
   function reopen(raw){
     const value=ShibanArticle.parseJSON(raw);
@@ -387,5 +464,5 @@ const WxBrowser=(()=>{
     job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {query,openSearch,readOpened,readLayout,archivePage,allowImages,collect,grant,prepare,reopen};
+  return {query,openSearch,readOpened,readLayout,archivePage,allowImages,collect,grant,prepare,reopen,collectionFiles};
 })();

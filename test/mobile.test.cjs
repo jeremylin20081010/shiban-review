@@ -133,6 +133,24 @@ async function fixture(){
       check(root.querySelector("img").src.startsWith("data:"),"preview refetch");
       const limited=await WxArchive.capture('<img src="https://outside.invalid/one.jpg"><img src="'+src+'">',new AbortController().signal,false);
       check(limited.images.length===2&&limited.images.every(i=>i.reason)&&seen.length===2,"image permissions");
+      const refs=WxArchive.articleLinks('<div id="js_content"><a href="/s/campus-guide?sessionid=hidden">往期<span>指南</span></a><a href="https://example.com/s/wrong">其他</a></div><a href="/s/wrong">页面之外</a>');
+      check(refs.length===1&&refs[0].title==="往期指南"&&refs[0].url==="https://mp.weixin.qq.com/s/campus-guide","WeChat reference links");
+      const styled=await WxArchive.capture('<section id="js_content"><p class="note">这是一行注释</p></section>',new AbortController().signal,true,
+        [[1,[["font-size","13px"],["color","rgb(52, 52, 52)"],["background-image",'url("'+bg+'")'],["position","fixed"]]]]);
+      const enriched=ArticleIO.decode({...a,original:styled});
+      const checkedStyle=ArticleIO.pack(enriched.doc,enriched.theme).original;
+      const rendered=WxArchive.build(checkedStyle,document.createElement("section")).querySelector("p");
+      check(checkedStyle.html===styled.html&&checkedStyle.images[0].dataUrl&&rendered.style.fontSize==="13px"&&
+        !rendered.style.position&&rendered.style.backgroundImage.includes("data:image"),"class styling and background");
+      const two=WxLibrary.batch(WxLibrary.range("2026-01-10","2026-01-12"),[],[]);
+      two.queue.save(a,a.source);two.queue.save({...a,title:"另一篇"},{...a.source,url:a.source.url+"new",date:"2026-01-11"});
+      const parts=WxBrowser.collectionFiles(two,new Blob([JSON.stringify(a)]).size+900);
+      check(parts.separate&&parts.files.length===2,"split collection");
+      for(const file of parts.files){
+        const records=WxBrowser.reopen(await file.text()).queue.results;
+        check(records.length===1&&records[0].original.html===raw&&records[0].layout.capture.tree,"reopen split collection");
+      }
+      check(WxBrowser.reopen(await WxBrowser.collectionFiles(two).files[0].text()).queue.results.length===2,"single collection");
     }finally{window.fetch=realFetch}
     document.body.dataset.fixture="waiting-dialog";
     sample.remove();
@@ -178,7 +196,7 @@ async function fixture(){
       check(!$("wxSearch").disabled,"dialog stayed busy");
     };
     try{
-      $("wxOpen").click();$("wxWeb").click();$("wxKeyword").value="校园";
+      $("wxOpen").click();check(!$("wxWeb").checked,"public web search must be opt-in");$("wxKeyword").value="校园";
       $("wxSearch").click();await idle();
       const hits=$("wxAccounts").querySelectorAll("input");
       check(hits.length===1,"catalog "+$("wxFeedback").textContent);

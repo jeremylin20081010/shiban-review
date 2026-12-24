@@ -295,3 +295,70 @@ test("search failures are bounded and report why there is no link",async()=>{
   assert.match(job.history[0].gaps[0].reason,/未返回/);
   assert.equal(job.queue.results.length,0);
 });
+
+test("profile links drain before the next scroll, ahead of external feeds and search",async()=>{
+  const events=[];
+  const I={all:async()=>[],update:async()=>{events.push("catalog");return []}};
+  const {job,run}=fixture(msg=>{
+    events.push(msg.direction||"snapshot");
+    const older=msg.direction==="older";
+    return {...scrollPage(older?[linked(second),linked(early)]:[linked(first)],older?2:1,older),skipped:0};
+  },(item,q)=>{
+    events.push("read:"+item.title);
+    q.save({title:item.title,blocks:[]},q.inspect(item,item));
+  },{I,online:true,lookup:async()=>{events.push("external");return {rows:[]}}});
+  job.timeline.web=job.timeline.titles=true;
+  await run();
+  assert.deepEqual(events,["snapshot","top","read:"+first.title,"older","read:"+second.title]);
+  assert.equal(job.history[0].direct,2);
+});
+test("an exact chain of public WeChat references closes gaps without search, excluding unrelated and out-of-range links",async()=>{
+  const queries=[],read=[];
+  const {job,run}=fixture(()=>({...scrollPage([linked(first),second,third,early],1,true),skipped:0}),(item,q)=>{
+    read.push(item.title);
+    q.save({title:item.title,blocks:[],original:{html:item.title,images:[]},layout:{capture:{tree:{}}}},q.inspect(item,item));
+  },{articleLinks:html=>html===first.title?[linked(second),linked(early),{title:"广告",url:link(77)}]:
+    html===second.title?[linked(third),linked(first)]:[],lookup:async x=>{queries.push(x);return {rows:[]}}});
+  job.timeline.titles=job.timeline.web=true;
+  await run();
+  assert.deepEqual(read,[first.title,second.title,third.title]);
+  assert.deepEqual(queries,[]);
+  assert.equal(job.history[0].related,2);
+  assert.equal(job.history[0].missing,0);
+  assert.doesNotMatch(JSON.stringify(W.report(job)),/OMIT_THIS/);
+});
+test("reject conflicting, cross-account, duplicate headline and incorrect-date references",async()=>{
+  const repeat={...third,title:second.title,date:first.date};
+  const {job,run}=fixture(()=>scrollPage([linked(first),second,repeat,card(6,11),card(7,11),card(8,11)],1,true),
+    (item,q)=>q.save({title:item.title,blocks:[]},q.inspect(item,{...item,...(item.title==="图文 8"?{date:first.date}:{})})),
+    {I:{all:async()=>[],related:async()=>[linked(second),linked(card(6,11)),{...card(6,11),url:link(88)},
+      {...card(7,11),url:link(7,"other")},linked(card(8,11))]}});
+  await run();
+  assert.deepEqual(job.queue.results.map(a=>a.title),[first.title]);
+  assert.equal(job.queue.errors.length,1);
+  assert.match(job.queue.errors[0].reason,/日期/);
+  assert.equal(job.history[0].gaps.length,6);
+});
+test("user supplied WeChat links work in profile mode and must pass original byline and date checks",async()=>{
+  const {job,run}=fixture(()=>scrollPage([first,second],1,true),(item,q)=>{
+    const match=item.url===link(2);
+    const meta={url:item.url,date:first.date,account:match?account:account+"附属",title:first.title};
+    q.save({title:first.title,blocks:[]},q.inspect(item,meta));
+  });
+  job.timeline.seeds=[link(2),link(2),link(9),"https://outside.invalid/article"];
+  await run();
+  assert.equal(job.queue.results.length,1);assert.equal(job.queue.errors.length,1);
+  assert.equal(job.history[0].missing,1);
+});
+test("a later busy window keeps already completed pages and resumes without duplicating them",async()=>{
+  let busy=true;
+  const {job,run}=fixture(msg=>{
+    if(msg.direction!=="older")return scrollPage([linked(first)],1);
+    if(busy)throw Object.assign(Error("busy"),{code:"busy"});
+    return scrollPage([linked(second)],2,true);
+  });
+  await assert.rejects(run,/busy/);
+  assert.equal(job.queue.results.length,1);
+  busy=false;await run();
+  assert.equal(job.queue.results.length,2);assert.ok(job.done);
+});

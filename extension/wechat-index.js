@@ -205,5 +205,23 @@ const WxIndex=(()=>{
     const a=await transaction(["articles"],"readonly",s=>s.get(W.identity(url)));
     if(a?.original?.html&&(!item.account||W.normalize(item.account)===W.normalize(a.source.account)))return a;
   }
-  return {origins,feedURL,directory,readFeed,merge,match,all,save,clear,update,refresh,fileAccount,remember,cached};
+  // Keep the index compact. Only inspect a bounded number of local
+  // originals for the selected account when the visible list lacks URLs.
+  async function related(name,signal){
+    const sizes=await transaction(["sizes"],"readonly",s=>s.getAll());
+    const group=(await all()).filter(a=>W.normalize(a.name)===W.normalize(name));
+    const keys=new Set(group.flatMap(a=>a.seeds||[]).map(x=>W.identity(x.url)));
+    const rows=[];
+    let budget=48*1024*1024;
+    for(const entry of sizes.filter(x=>keys.has(x.key)).sort((a,b)=>b.time-a.time).slice(0,24)){
+      signal.throwIfAborted();
+      if(entry.size>budget)continue;
+      budget-=entry.size;
+      const saved=await transaction(["articles"],"readonly",s=>s.get(entry.key));
+      if(!saved?.original?.html||W.normalize(saved.source?.account)!==W.normalize(name))continue;
+      try{rows.push(...WxArchive.articleLinks(saved.original.html))}catch{}
+    }
+    return rows;
+  }
+  return {related,origins,feedURL,directory,readFeed,merge,match,all,save,clear,update,refresh,fileAccount,remember,cached};
 })();

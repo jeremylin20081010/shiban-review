@@ -26,6 +26,26 @@ const WxArchive=(()=>{
     if(root.querySelectorAll("*").length>40000)throw Error("正文结构过大");
     return root;
   }
+  // Inspect only explicit public article references inside the archived
+  // body. The title must also match a dated card before any URL is followed.
+  function articleLinks(html){
+    const root=parse(html),rows=[];
+    for(const el of root.querySelectorAll("a[href],a[data-href],a[data-url],mp-common-article[data-url],mp-common-article[data-href]")){
+      if(rows.length>=150)break;
+      const title=(el.getAttribute("data-title")||el.getAttribute("title")||el.textContent||
+        el.querySelector("img")?.getAttribute("alt")||"").replace(/\s+/g," ").trim();
+      if(!title||title.length>512||/https?:\/\//i.test(title))continue;
+      const urls=new Set();
+      for(const field of ["href","data-url","data-href"]){
+        const value=el.getAttribute(field);
+        if(!value)continue;
+        const url=WxLibrary.link(address(value));
+        if(url)urls.add(url);
+      }
+      if(urls.size===1)rows.push({title,url:[...urls][0]});
+    }
+    return rows;
+  }
   const imageRef=e=>e.getAttribute("data-src")||e.getAttribute("data-original")||e.getAttribute("src")||e.getAttribute("href")||e.getAttribute("xlink:href");
   const cssURL=/url\(\s*(?:"([^"]+)"|'([^']+)'|([^)'"]+))\s*\)/gi;
   function references(root){
@@ -73,8 +93,46 @@ const WxArchive=(()=>{
     for(let i=0;i<raw.length;i+=24576)dataUrl+=btoa(String.fromCharCode(...raw.subarray(i,i+24576)));
     return {dataUrl,bytes};
   }
-  async function capture(html,signal,allowed=true){
-    const root=parse(html),images=[];
+  // Class-dependent declarations are stored as data, not a stylesheet.
+  // Only static properties are eligible. Remote images still pass through
+  // the same CDN allowlist, byte limits and offline asset map as inline CSS.
+  function appearanceData(value){
+    if(value===undefined)return [];
+    if(!Array.isArray(value)||value.length>6000)throw Error("排版数据超出容量");
+    const result=[];
+    let budget=640000;
+    for(const row of value){
+      if(!Array.isArray(row)||!Number.isInteger(row[0])||row[0]<0||row[0]>40000||!Array.isArray(row[1])||row[1].length>40)continue;
+      const pairs=[];
+      for(const pair of row[1]){
+        if(!Array.isArray(pair)||pair.length!==2)continue;
+        const [prop,v]=pair;
+        if(typeof prop!=="string"||typeof v!=="string"||prop.length>40||v.length>1024||
+          !permitted.test(prop)||/[;{}<>\\@]|var\(|attr\(|paint\(|element\(|image-set\(/i.test(v))continue;
+        if(/url\(/i.test(v)){
+          const uri=/^url\(["']?([^"'()]+)["']?\)$/i.exec(v)?.[1];
+          const src=uri&&address(uri);
+          if(prop!=="background-image"||!src||!cdn(new URL(src)))continue;
+          pairs.push([prop,'url("'+src+'")']);
+        }else pairs.push(pair);
+        if((budget-=prop.length+v.length+8)<0)throw Error("排版数据超出容量");
+      }
+      if(pairs.length)result.push([row[0],pairs]);
+    }
+    return result;
+  }
+  function applyAppearance(root,appearance){
+    if(!appearance.length)return;
+    const nodes=[root,...root.querySelectorAll("*")];
+    for(const [index,pairs] of appearance){
+      const el=nodes[index];
+      if(!el?.style)continue;
+      for(const [prop,v] of pairs)if(!el.style.getPropertyValue(prop))el.style.setProperty(prop,v);
+    }
+  }
+  async function capture(html,signal,allowed=true,computed){
+    const root=parse(html),images=[],appearance=appearanceData(computed);
+    applyAppearance(root,appearance);
     let remaining=48*MB;
     for(const src of references(root)){
       signal.throwIfAborted();
@@ -91,7 +149,7 @@ const WxArchive=(()=>{
       images.push(entry);
     }
     signal.throwIfAborted();
-    return {html,images};
+    return {html,images,...(appearance.length?{appearance}:{})};
   }
   function validate(input){
     if(!input)return;
@@ -104,7 +162,8 @@ const WxArchive=(()=>{
       if(!/^data:image\//.test(im.dataUrl)||!ShibanArticle.imageSrc(im.dataUrl))throw Error("原图数据无效。");
       return {src,dataUrl:im.dataUrl};
     });
-    return {html:input.html,images};
+    const appearance=appearanceData(input.appearance);
+    return {html:input.html,images,...(appearance.length?{appearance}:{})};
   }
   const map=original=>new Map(original.images.filter(i=>i.dataUrl).map(i=>[i.src,i.dataUrl]));
   function summary(original){
@@ -115,9 +174,10 @@ const WxArchive=(()=>{
   // Bound the static reconstruction to a shadow root and use only local bitmaps.
   const tags=new Set("section article div p h1 h2 h3 h4 h5 h6 span strong b i em s del ins mark u sub sup small font label br hr blockquote pre code ol ul li figure figcaption table thead tbody tr td th img center".split(" "));
   const svgTags=new Set("svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop text tspan image".split(" "));
-  const permitted=/^(?:background(?:-color|-size|-position(?:-x|-y)?|-repeat)?|padding(?:-\w+)?|margin(?:-\w+)?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|font(?:-[a-z-]+)?|color|display|flex(?:-[a-z-]+)?|justify-content|align-(?:items|self)|gap|letter-spacing|line-height|text-(?:align|indent|decoration|shadow)|white-space|vertical-align|writing-mode|(?:max-|min-)?(?:width|height)|opacity|overflow(?:-[xy])?|word-break|transform|transform-origin|object-fit|aspect-ratio)$/;
+  const permitted=/^(?:background(?:-color|-size|-position(?:-x|-y)?|-repeat)?|padding(?:-\w+)?|margin(?:-\w+)?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|font(?:-[a-z-]+)?|text-decoration-line|color|display|flex(?:-[a-z-]+)?|justify-content|align-(?:items|self)|gap|letter-spacing|line-height|text-(?:align|indent|decoration|shadow)|white-space|vertical-align|writing-mode|(?:max-|min-)?(?:width|height)|opacity|overflow(?:-[xy])?|word-break|transform|transform-origin|object-fit|aspect-ratio)$/;
   function build(original,host){
     const source=parse(original.html),assets=map(original);
+    applyAppearance(source,appearanceData(original.appearance));
     const root=document.createElement("article");
     const shadow=host.attachShadow({mode:"closed"});
     root.style.cssText="all:initial;display:block;overflow-wrap:anywhere;font:16px/1.6 sans-serif;color:#333";
@@ -184,5 +244,5 @@ const WxArchive=(()=>{
       return {reading,layout};
     }finally{host.remove()}
   }
-  return {capture,measure,build,validate,map,address,summary,hosts};
+  return {capture,measure,build,validate,map,address,summary,hosts,articleLinks};
 })();

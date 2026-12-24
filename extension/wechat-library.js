@@ -121,7 +121,7 @@ const WxLibrary=(()=>{
       if(hint&&!within(hint,period)){outside++;return}
       const key=identity(url);
       if(seen.has(url)||seen.has(key)){duplicates++;return}
-      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||"",...(row.fromHistory?{fromHistory:true}:{})});
+      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||"",...(row.fromHistory?{fromHistory:true}:{}),...(row.seed&&link(url)?{seed:true}:{})});
     }
     function inspect(item,meta){
       const url=link(meta.url)||link(meta.canonical)||link(meta.shared),name=String(meta.account||"").trim().slice(0,128);
@@ -133,7 +133,7 @@ const WxLibrary=(()=>{
       if(!(item.accountId&&item.accountId===meta.accountId)&&item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
       if(item.fromHistory){
         if(!day(meta.date))throw Error("未能从原文确认发布日期");
-        if(!meta.title||normalize(item.title)!==normalize(meta.title))throw Error("原文标题和微信主页不符");
+        if(!meta.title||(!item.seed&&normalize(item.title)!==normalize(meta.title)))throw Error("原文标题和微信主页不符");
         const expected=link(item.url);
         for(const address of [meta.url,meta.canonical,meta.shared].map(link).filter(Boolean)){
           if(expected.includes("?")&&address.includes("?")&&identity(address)!==identity(expected))
