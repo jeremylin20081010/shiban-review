@@ -395,7 +395,7 @@ function photoRows(blocks,groups){
   for(let i=0;i<blocks.length-1;i++){
     const a=ratio(blocks[i]),b=ratio(blocks[i+1]);
     const g=groups.at.get(i);
-    if(!a||!b||g!==groups.at.get(i+1))continue;
+    if(!a||!b||blocks[i].flipSlot||blocks[i+1].flipSlot||g!==groups.at.get(i+1))continue;
     if(!g?.scope.horizontal&&(Math.min(a,b)<.46||Math.max(a,b)>1.35||Math.max(a,b)/Math.min(a,b)>1.65||g?.scope.vertical))continue;
     slots.set(i,{width:(98*a/(a+b)).toFixed(3),first:true});
     slots.set(i+1,{width:(98*b/(a+b)).toFixed(3),first:false});i++;

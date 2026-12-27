@@ -428,6 +428,29 @@ async function fixture(){
     $("wxImport").click();
     check($("articleDialog").open&&$("articleExcerpt").textContent.includes("需要保留"),"import staging");
     check(doc===before,"reference overwrote draft");
+    $("articleDialog").close();
+    document.body.dataset.fixture="waiting-flip";
+    const swatch=document.createElement("canvas");
+    swatch.width=16;swatch.height=24;
+    function makePhoto(id,color){
+      const ctx=swatch.getContext("2d");ctx.fillStyle=color;ctx.fillRect(0,0,16,24);
+      return {type:"image",src:swatch.toDataURL(),name:id+"_album.png",w:16,h:24};
+    }
+    const picDoc=ArticleIO.decode({schema:"shiban.article",version:1,blocks:[makePhoto("01a","red"),makePhoto("01b","blue")]}).doc;
+    const output=FlipPages.output(picDoc,builtin[0]);
+    check(output.count===1,"flip not inferred");
+    const area=document.createElement("div");
+    area.style.width="250px";area.contentEditable="true";
+    document.body.appendChild(area);area.focus();
+    const range=document.createRange();range.selectNodeContents(area);range.collapse(true);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+    check(document.execCommand("insertHTML",false,output.html),"editor insertion");
+    const front=area.querySelector("svg image:nth-of-type(2)");
+    check(front?.querySelector("animateTransform"),"missing click motion");
+    front.dispatchEvent(new MouseEvent("click",{bubbles:true}));
+    await wait();
+    check(front.transform.animVal.numberOfItems>0&&front.transform.animVal.getItem(0).matrix.e<=-16,"front did not move");
+    area.remove();
     document.body.dataset.fixture="passed";
   }catch(e){document.body.dataset.fixture=e.message}
 }

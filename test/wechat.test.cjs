@@ -263,7 +263,7 @@ test("new search endpoint, page number and optional host permission agree",async
 
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{
   const src=name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8");
-  const scripts=["article","layout","components","reflow","bridge","article-io","wechat-library","wechat-browser"].map(src).join("\n");
+  const scripts=["article","layout","components","reflow","bridge","flip","article-io","wechat-library","wechat-browser"].map(src).join("\n");
   const {io,B}=new Function("module",scripts+'\nconst isColor=x=>/^#[0-9a-f]{6}$/i.test(x);return {io:ArticleIO,B:WxBrowser}')(undefined);
   const data={rows:[{text:"标题",role:"title",runs:[]},{text:"活动开始。",role:"body",runs:[]}],assets:[]};
   const {article}=B.prepare(data,{title:"标题",account},{color:"#112233",styles:{body:"font-size:16px;"}});

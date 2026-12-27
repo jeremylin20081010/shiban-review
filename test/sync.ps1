@@ -15,7 +15,7 @@ $mockArchive=Join-Path $box 'test.zip'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::Open($mockArchive,'Create')
 try {
-    foreach ($name in @('manifest.json','launch.js','index.html','app.js','versions.js','lib/symbols.js')) {
+    foreach ($name in @('manifest.json','launch.js','index.html','app.js','flip.js','flip-panel.js','versions.js','lib/symbols.js')) {
         $real=Join-Path $PSScriptRoot ("..\extension\"+$name)
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$real,"shiban-review-$mockSha/extension/$name")
         $object=(& git hash-object --no-filters -- $real)
@@ -44,4 +44,10 @@ if (![IO.File]::Exists((Join-Path $fixture 'lib\symbols.js'))) { throw 'Library 
 if ([IO.File]::ReadAllText((Join-Path $fixture 'app.js')) -eq 'old') { throw 'Update missing.' }
 & $syncScript
 if (!$?) { throw 'Repeated sync failed.' }
+foreach ($name in @('flip.js','flip-panel.js')) {
+    $js = Join-Path $fixture $name
+    if (![IO.File]::Exists($js) -or [IO.File]::ReadAllText((Join-Path $fixture 'index.html')) -notlike "*src=`"$name`"*") {
+        throw "Missing synchronized script: $name"
+    }
+}
 Write-Host 'Updater fixture passed.'

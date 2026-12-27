@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/jeremylin20081010/shiban-review/releases/latest"><strong>下载最新正式版</strong></a> ·
-  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip">下载 v1.15.0 源码包（main）</a> ·
+  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip">下载 v1.16.0 源码包（main）</a> ·
   <a href="https://shiban-review.onrender.com/studio/">网页版创作台</a> ·
   <a href="https://shiban-review.onrender.com/admin/">审稿管理台</a>
 </p>
@@ -31,11 +31,19 @@
 | 给文章批注、改文或确认通过 | 在微信或浏览器打开作者发来的完整链接，无需安装插件或登录 |
 | 管理稿件、给同事授权、锁定定稿 | 用 GitHub 登录[审稿管理台](https://shiban-review.onrender.com/admin/)，需有相应权限 |
 
+### v1.16.0 · SVG 点击翻页
+
+在完整插件中导入拾版文章 JSON。相邻图片的 `name` 如 `01a_cover.jpg`、`01b_letter.jpg`，编号相同、宽高相同且未绑定图注时，拾版自动配成一组。右侧「SVG 点击翻页」可试翻、调整移出方向和时长、关闭单组。编辑、送审和 Word 中保留两张图。写入秀米、复制图文、导出离线 HTML 时合成为点击后移开的双层 SVG。正文不含脚本。
+
+秀米写入的是内联 SVG。插入后会核对新增图片和点击动画，不能保证秀米将其转换为可编辑的原生组件或在保存时保留。若被过滤，请先检查已有内容，勿重复插入。可用「SVG 点击翻页 → 图床组装」把整批微信图片链接对应到原图，复制到公众号草稿后再次预览。工具不会自行登录、上传或发布。详见[使用手册第 17 节](extension/manual.html#flip)。
+
+已配置的 Windows 同步工具可继续使用，关闭工作台，运行原 `Sync.cmd` 选 2，完成后在 Chrome 重新加载拾版。升级前请导出重要工程。
+
 ### v1.15.0 · 公众号参考库
 
 完整 Chrome 插件新增公众号参考库。按日期批量读取文章，比较文案与排版，再选择套用模板、导入全文或导出合集。[查看更新日志](CHANGELOG.md)
 
-[下载 v1.15.0 源码包（main）](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)，完整解压后加载 `extension/`。已发布的 [v1.14.0](https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.14.0) 包含自动复检和四档手机预览，尚无公众号参考库。
+[下载 v1.16.0 源码包（main）](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip)，完整解压后加载 `extension/`。已发布的 [v1.14.0](https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.14.0) 包含自动复检和四档手机预览，尚无公众号参考库。
 
 **微信后台翻页（Windows x64，实验功能）**　同步插件后需单独[更新 Windows 助手](native/wechat/README.md)。在「公众号参考库 → 微信后台读取」点「检测连接」，确认显示「微信直链版（支持停滞重试）」。
 
@@ -65,7 +73,7 @@
 
 ## 安装 Chrome 插件
 
-1. 使用 Chrome 120 或更高版本。可下载上方的 v1.15.0 源码包，或在[最新正式版](https://github.com/jeremylin20081010/shiban-review/releases/latest)的 **Assets** 下下载 **Source code (zip)**。右键选择「全部解压缩」，把解压后的文件夹放在准备长期保留的位置。
+1. 使用 Chrome 120 或更高版本。可下载上方的 v1.16.0 源码包，或在[最新正式版](https://github.com/jeremylin20081010/shiban-review/releases/latest)的 **Assets** 下下载 **Source code (zip)**。右键选择「全部解压缩」，把解压后的文件夹放在准备长期保留的位置。
 2. 在地址栏打开 `chrome://extensions/`，开启「开发者模式」，点「加载已解压的扩展程序」。
 3. 选择 **`extension/`** 文件夹。这一层能同时看到 `manifest.json`、`index.html` 和 `manual.html`。
 4. 在 Chrome 工具栏点拾版图标。打开「校对文章」可查看版本号，点「使用帮助 → 打开完整使用手册」可按任务查阅。
@@ -152,7 +160,7 @@
 
 升级前先导出重要的 `.shiban` 工程，关闭工作台，沿用原插件目录和 Chrome 用户配置。卸载扩展或清除浏览器数据可能导致本机设置丢失。
 
-**手动升级**　完整解压所选版本的 ZIP，用新版 `extension/` 里的文件和子目录覆盖原插件目录。升级到 v1.15.0 时，确认包含 `wechat-library.js`、`wechat-browser.js` 和 `wechat-panel.js`。到 `chrome://extensions/` 点拾版的「重新加载」，打开「校对文章」核对版本号。
+**手动升级**　完整解压所选版本的 ZIP，用新版 `extension/` 里的文件和子目录覆盖原插件目录。升级到 v1.16.0 时，确认包含 `flip.js`、`flip-panel.js`、`wechat-library.js`、`wechat-browser.js` 和 `wechat-panel.js`。到 `chrome://extensions/` 点拾版的「重新加载」，打开「校对文章」核对版本号。
 
 **Windows 自动同步（可选）**　启用后，当前用户的计划任务每 30 分钟检查一次 `main` 分支，可能早于正式版收到新代码。工具只同步完整插件代码，稿件和老师的意见仍由作者核对、采纳。
 

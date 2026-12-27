@@ -103,6 +103,9 @@ on("saveTheme",()=>{
   $("captureDialog").close();message("模板已套用，后续文稿也将自动使用。");
 });
 on("sendBtn",async()=>{
+  const n=FlipPages.plan(doc.blocks).enabled.length;
+  $("flipWrite").hidden=!n;
+  $("flipWrite").textContent=n?"将自动插入 "+n+" 组 SVG 点击翻页。插入后会检查页面结构，保存后仍请在手机预览中核对。":"";
   $("writeStatus").textContent="";show("writeDialog");await loadTabs("dest");
 });
 on("refreshTabs",()=>loadTabs("dest"));
@@ -127,19 +130,23 @@ on("write",async()=>{
       ready=await check();
     }
     if(ready.length!==1)throw new Error("未找到唯一的可编辑光标。请在秀米空白正文点一下，不要选中文字，再试一次。也可以直接复制图文。");
-    const html=renderArticle(doc,theme());
+    const {html,count:flips}=FlipPages.output(doc,theme());
     if(html.length>24000000)throw new Error("图文较大，请改用带图 Word 或复制图文。");
     const count=doc.blocks.filter(b=>b.type==="image").length;
     const icons=(html.match(/<img aria-hidden="true"/g)||[]).length+(theme().tree?0:theme().composition?.heading?.ornament?doc.blocks.filter(b=>b.type==="heading").length:0);
     const text=doc.blocks.filter(b=>b.text).map(b=>b.text);
     status.textContent="正在插入整篇图文并核对内容…";
-    const [res]=await runOn(tabId,writeArticle,[html,text,count],{documentIds:[ready[0].documentId]});
+    const [res]=await runOn(tabId,writeArticle,[html,text,count,flips],{documentIds:[ready[0].documentId]});
+    if(flips&&res?.result?.flips!==flips){
+      throw Error("秀米中仅确认 "+(res?.result?.flips||0)+" / "+flips+" 组点击动画，编辑器可能过滤了 SVG。请先检查已插入的内容，勿重复写入。可在「SVG 点击翻页」选择图床组装，或导出离线网页。");
+    }
     if(!res?.result?.ok)throw new Error("没有确认图文完整写入。请先在秀米检查是否已有部分内容，必要时撤销，再使用复制或导出 Word。");
     if(res.result.imgs<count+icons){
       status.textContent="文字已经插入，秀米可能过滤了部分标题装饰或配图。请在秀米预览中核对，避免重复插入。";
       return;
     }
-    $("writeDialog").close();message("已在页面中检测到插入内容，请在秀米预览核对并保存。");
+    if(flips)status.textContent="插入后检测到 "+flips+" 组 SVG 点击动画。请保存并重新打开草稿，确认手机预览可翻页。";
+    else{$("writeDialog").close();message("已在页面中检测到插入内容，请在秀米预览核对并保存。")}
     await focusTab(tab);
   }catch(err){status.textContent=err.message;if(home)await chrome.windows.update(home.id,{focused:true}).catch(()=>{})}
   finally{$("write").disabled=false}

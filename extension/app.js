@@ -95,6 +95,7 @@ function render(reset=false){
   $("photoStatus").textContent=shared.length+" 组照片共用图注 · "+shared.reduce((sum,g)=>sum+g.images.length,0)+" 张图片。点图注可查看对应范围。";
   $("warnings").textContent=[...doc.warnings,...(missing?[missing+" 条图注还没有配图，已保留文字。可补充图片自动匹配。"]:[]),
     ...partial.slice(0,5).map(g=>"「"+bs[g.caption].text.slice(0,16)+"」应有 "+g.scope.count+" 张，已匹配 "+g.images.length+" 张。")].join(" ");
+  FlipPanel.status(bs);
   $("exportDesign").hidden=!t.design;
   $("layoutInfo").hidden=!t.tree;
   $("templateChoice").hidden=!t.tree;
@@ -131,7 +132,7 @@ function importProject(data){
   const d=data.doc,blocks=d.blocks.map(b=>{
     if(b.type==="image"){
       if(typeof b.src!=="string"||!imageURL.test(b.src))throw new Error("工程含外部图片或无效格式。");
-      return {type:"image",name:String(b.name||"图片"),alt:typeof b.alt==="string"?b.alt.slice(0,1024):"",src:b.src,w:clamp(+b.w||640,1,50000),h:clamp(+b.h||420,1,50000),autoPlace:b.autoPlace===true,anchored:b.anchored===true};
+      return {type:"image",name:String(b.name||"图片"),alt:typeof b.alt==="string"?b.alt.slice(0,1024):"",src:b.src,w:clamp(+b.w||640,1,50000),h:clamp(+b.h||420,1,50000),autoPlace:b.autoPlace===true,anchored:b.anchored===true,...FlipPages.read(b.flip)};
     }
     if(!Object.hasOwn(roles,b.type)||typeof b.text!=="string")throw new Error("存在无法识别的段落。");
     const scope={};
@@ -142,6 +143,7 @@ function importProject(data){
     if(isColor(b.color))scope.color=b.color;
     return {type:b.type,text:b.text,bold:!!b.bold,align:["center","left","right","justify"].includes(b.align)?b.align:"",size:+b.size?clamp(+b.size,11,38):null,...scope};
   });
+  FlipPages.infer(blocks,!String(data.theme?.name||"").includes("全展开"));
   const opts=d.options||{},options={};
   if(opts.templateMode==="source")options.templateMode="source";
   if(opts.roleStyles){
@@ -359,7 +361,7 @@ async function editAction(action){
     if(action==="del")blocks.splice(index,1);
     else{
       if(b.type==="image"){
-        let f=$("replacePhoto").files[0];if(f)b={...await picture(f),anchored:true};
+        let f=$("replacePhoto").files[0];if(f)b={...await picture(f),anchored:true,...FlipPages.read(b.flip)};
       }else{
         const sz=Number($("blockSize").value);
         const type=$("role").value,text=$("blockText").value.trim();
@@ -411,7 +413,7 @@ function exportFile(kind){
     let data,base=title(),t=theme();
     if(kind==="json")data=ArticleIO.file(ArticleIO.pack(doc,t));
     else if(kind==="html"){
-      data=new Blob([`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(base)}</title><body style="max-width:680px;margin:26px auto">${renderArticle(doc,t)}</body></html>`],{type:"text/html;charset=utf-8"});
+      data=new Blob([`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(base)}</title><body style="max-width:680px;margin:26px auto">${FlipPages.output(doc,t).html}</body></html>`],{type:"text/html;charset=utf-8"});
     }else if(kind==="docx")data=await wordExport(doc,t);
     else if(kind==="zip"){
       if(!doc.blocks.some(b=>b.type==="image"))throw new Error("当前稿件没有图片。");
@@ -426,7 +428,9 @@ document.addEventListener("click",e=>{if(!e.target.closest(".menuWrap"))$("expor
 on("projectOut",()=>{$("writeDialog").close();exportFile("shiban")});
 async function copy(){
   $("writeDialog").close();
-  const html=renderArticle(doc,theme()),txt=doc.blocks.map(b=>b.type==="image"?"[图片]":b.text).join("\n\n");
+  let html;
+  try{html=FlipPages.output(doc,theme()).html}catch(err){message(err.message);return}
+  const txt=doc.blocks.map(b=>b.type==="image"?"[图片]":b.text).join("\n\n");
   try{
     await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([txt],{type:"text/plain"})})]);
   }catch{
@@ -435,6 +439,6 @@ async function copy(){
     let ok=false;try{ok=document.execCommand("copy")}finally{document.removeEventListener("copy",handler)}
     if(!ok)return message("未获得复制权限，可导出离线网页后复制。");
   }
-  message("图文已复制。请在秀米正文粘贴，并核对样式与本地图片。",4800);
+  message(FlipPages.plan(doc.blocks).enabled.length?"已复制 SVG 图文。粘贴后请在目标编辑器预览，检查点击效果。":"图文已复制。请在秀米正文粘贴，并核对样式与本地图片。",4800);
 }
 on("copyBtn",copy);on("copyAlt",copy);on("help",()=>show("helpDialog"));

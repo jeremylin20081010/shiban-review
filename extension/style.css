@@ -93,6 +93,23 @@ hr{width:100%;border:0;border-top:1px solid var(--line);margin:10px 0}
 .done small{display:block;color:var(--sub);padding-top:2px;overflow-wrap:anywhere}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);background:var(--soft);padding:15px 0;border-radius:10px;margin-top:8px}
 .stats div{text-align:center}
+#flipBox{margin:12px 0 8px}
+#flipSummary,#flipIssues,#flipLinkStatus{display:block;font-size:12px;line-height:1.6;color:var(--sub);margin-top:6px;overflow-wrap:anywhere}
+#flipIssues{color:#a34c22}
+#flipDialog{width:min(610px,95vw)}
+#flipControls{display:flex;align-items:center;gap:8px;margin:10px 0}
+.flipRow{display:grid;grid-template-columns:40% minmax(0,1fr);gap:18px;padding:16px 0;border-top:1px solid var(--line);align-items:center}
+.flipRow strong{font-weight:650}
+.flipRow p{overflow-wrap:anywhere;line-height:1.5;margin:7px 0}
+.flipRow label{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px}
+#flipDialog .flipRow label>input[type=number],#flipDialog .flipRow label>select{width:44%!important;min-width:0;margin-left:auto;height:32px;padding:3px 8px}
+.flipSample,.flipSample:hover{display:block;width:100%;height:auto;overflow:hidden;border-radius:6px;padding:0;line-height:0;background:var(--soft)}
+.flipSample img{display:block;width:100%}
+#flipHosting{border-top:1px solid var(--line);padding:12px 0}
+#flipHosting textarea{width:100%;resize:vertical;margin-top:10px}
+#flipCopy{margin-top:8px}
+#flipWrite{color:var(--purple);background:var(--soft);border-radius:8px;padding:10px}
+@media(max-width:480px){.flipRow{grid-template-columns:1fr}.flipSample{max-width:240px;margin:auto}}
 .stats div+div{border-left:1px solid #e6e5ed}
 .stats b{font:600 21px/1.16 Arial,sans-serif;display:block}
 .stats small{display:block;margin-top:5px;font-size:12px;color:var(--sub)}

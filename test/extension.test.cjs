@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path");
 const source=file=>fs.readFileSync(path.join(__dirname,"../extension",file),"utf8");
-const parts=["article","design","article-io","layout","components","reflow","bridge","files"];
+const parts=["article","design","flip","article-io","layout","components","reflow","bridge","files"];
 const bundle=parts.map(n=>source(n+".js")+(n==="article"?"\nconst {ShibanArticle}=globalThis;":"")).join("\n");
 const build=new Function("globalThis","crypto","URL","AbortSignal","Blob","ext",bundle+
   '\nconst isColor=s=>typeof s==="string"&&/^#[0-9a-f]{6}$/i.test(s);return {A:ShibanArticle,Design,ArticleIO,renderArticle,photoGroups,styleMap,builtin};');

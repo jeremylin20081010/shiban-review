@@ -52,7 +52,7 @@ const ArticleIO=(()=>{
         const src=urls?.get(b.src)||A.imageSrc(b.src);
         if(!src)throw Error("图片地址格式无效，请先替换该图。");
         blocks.push({type:"image",src,alt:String(b.alt||"").slice(0,1024),name:String(b.name||"图片").slice(0,256),
-          w:b.w,h:b.h,autoPlace:b.autoPlace===true,anchored:b.anchored===true});
+          w:b.w,h:b.h,autoPlace:b.autoPlace===true,anchored:b.anchored===true,...FlipPages.read(b.flip)});
         continue;
       }
       const type=b.listItem&&b.type==="body"?"list":portable[b.type]||b.type;
@@ -123,7 +123,7 @@ const ArticleIO=(()=>{
       if(b.type==="image"){
         const img={...b,name:typeof extra?.name==="string"?extra.name.slice(0,256):"配图"+(i+1),
           w:clamp(Number(extra?.w)||640,1,50000),h:clamp(Number(extra?.h)||420,1,50000),
-          autoPlace:extra?.autoPlace===true,anchored:extra?.anchored!==false};
+          autoPlace:extra?.autoPlace===true,anchored:extra?.anchored!==false,...FlipPages.read(extra?.flip)};
         if(assets)img.src=assets.get(WxArchive.address(b.src))||b.src;
         blocks.push(img);continue;
       }
@@ -138,6 +138,7 @@ const ArticleIO=(()=>{
       }
       blocks.push(item);
     }
+    if(native)FlipPages.infer(blocks,!String(layout?.capture?.name||"").includes("全展开"));
     return {format:"shiban-v1",doc:{...(original?{original}:{}),name:article.title||"导入的图文",blocks,roleVersion:2,paragraphs:paragraphDetails(layout?.paragraphs),theme:builtinId(layout?.theme),options:options(layout?.options)},
       theme:article.template?{design:article.template}:layout?.capture};
   }
