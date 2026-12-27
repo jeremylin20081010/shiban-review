@@ -102,22 +102,75 @@ on("saveTheme",()=>{
   change({...doc,blocks:TemplateTree.distribute(doc.blocks,candidate.tree),theme:candidate.id,options:{}},[candidate,...custom],true);
   $("captureDialog").close();message("模板已套用，后续文稿也将自动使用。");
 });
+function paperMode(){
+  return doc.blocks.length>0&&(doc.blocks.every(b=>b.type==="image")||FlipPages.plan(doc.blocks).enabled.length>0);
+}
 on("sendBtn",async()=>{
-  const n=FlipPages.plan(doc.blocks).enabled.length;
-  $("flipWrite").hidden=!n;
-  $("flipWrite").textContent=n?"将自动插入 "+n+" 组 SVG 点击翻页。插入后会检查页面结构，保存后仍请在手机预览中核对。":"";
+  const paper=paperMode(),flips=FlipPages.plan(doc.blocks).enabled.length;
+  const images=doc.blocks.filter(b=>b.type==="image").length;
+  $("ordinaryWrite").hidden=paper;
+  $("ordinaryNotes").hidden=paper;
+  $("flipWrite").hidden=$("checkPaper").hidden=!paper;
+  $("flipWrite").textContent=paper?"请在秀米新建空白图文，保持排版模式，关闭弹窗，不用点文字框。点击下方上传按钮后，拾版会把 "+images+" 张图上传到所选秀米账号，并一次粘贴 "+flips+" 组翻页和 "+(images-flips*2)+" 张普通图。"+(doc.blocks.length!==images?"文字按普通段落写入，不带模板装饰。":"")+"请保持页面不变。不会自动保存或发布。":"";
+  $("write").textContent=paper?"上传配图并插入正文":"整篇插入光标处";
   $("writeStatus").textContent="";show("writeDialog");await loadTabs("dest");
 });
 on("refreshTabs",()=>loadTabs("dest"));
-on("write",async()=>{
-  $("write").disabled=true;
+async function sendPaper(tab,checkOnly){
   const status=$("writeStatus");
+  if(!/^https:\/\/(?:www\.)?xiumi\.us\/studio\/v5(?:[/?#]|$)/i.test(tab.url))throw Error("请选择秀米图文编辑器，不要选择预览或首页。");
+  const parts=xiumiParts(doc);
+  const flips=parts.filter(p=>p.svg).length;
+  const images=parts.filter(p=>p.photo).length+2*flips;
+  if(parts.reduce((n,p)=>n+(p.svg||p.photo||p.text).length,0)>24000000)throw Error("配图较大，请用「SVG 点击翻页 → 图床组装」。");
+  status.textContent=checkOnly?"正在核对当前秀米正文…":"正在检查空白稿、转存 "+images+" 张配图并核对正文。请勿关闭或切换稿件。";
+  // A check sends only structure, animation settings and the text to compare.
+  const input=checkOnly?parts.map(p=>p.svg?{...p,svg:p.svg.replace(/ href="[^"]+"/g,' href="picture"')}:p.photo?{photo:"picture"}:p):parts;
+  let r;
+  try{
+    const [target]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>location.href});
+    if(!target?.documentId||target.result!==tab.url)throw Error();
+    const [frame]=await chrome.scripting.executeScript({
+      target:{tabId:tab.id,documentIds:[target.documentId]},world:"MAIN",func:pasteXiumiPaper,args:[input,checkOnly]
+    });
+    r=frame?.result;
+  }catch{throw Error("未能完成与秀米的通信。请先检查稿纸，点「只核对正文」，不要重复上传。")}
+  const counts="正文核对到 "+(r?.imgs||0)+" / "+images+" 张图、"+(r?.flips||0)+" / "+flips+" 组翻页。";
+  if(r?.ok){
+    status.textContent=counts+(checkOnly?"图文结构与动画设置吻合，仍请检查图片顺序和手机预览。":"请在秀米保存，重开后点「只核对正文」，再到微信手机预览试翻。");
+    return;
+  }
+  const errors={
+    editor:"没有找到秀米图文正文。请打开新版图文排版页，等白色稿纸加载完再试。",
+    unsupported:"当前编辑器不支持组件粘贴，未插入。可用「SVG 点击翻页 → 图床组装」。",
+    format:"请使用内嵌配图的文章 JSON，先在拾版确认图片齐全。",
+    nonempty:"目标已有正文，未上传或插入。请新建空白图文，或点「只核对正文」。",
+    focus:"请关闭弹窗、退出写作模式，点一下稿纸外的空白处，再回拾版。未上传或插入。",
+    changed:"目标稿或编辑状态已变，已停止，未插入正文。",
+    upload:"配图转存不完整，未插入正文。请检查秀米登录、图库容量和图片格式。已提交的图片可能留在图库。",
+    build:"秀米没有生成完整的图文组件，未插入正文。",
+    rejected:"秀米未接收组件粘贴。请先核对正文，勿重复写入。也可使用「图床组装」。",
+    hidden:counts+"有些动画尚未显示。请等图片加载后再核对，勿重复插入。",
+    unconfirmed:counts+(checkOnly?"未通过核对。没有上传或新增内容。":"未确认完整写入，请检查实际稿纸，勿重复插入。")
+  };
+  status.textContent=(errors[r?.reason]||"未确认正文，请先核对，勿重复插入。")+(r?.uploaded?" 已转存 "+r.uploaded+" 张。":"");
+}
+on("checkPaper",()=>deliver(true));
+on("write",()=>deliver(false));
+async function deliver(checkOnly){
+  const status=$("writeStatus");
+  const buttons=["write","checkPaper","refreshTabs","dest","sendBtn"].map(id=>$(id));
+  if($("write").disabled)return;
+  buttons.forEach(el=>el.disabled=true);
   let home;
   try{
     const tabId=Number($("dest").value);
     if(!tabId)throw new Error("请先打开秀米编辑页。");
     const tab=await chrome.tabs.get(tabId);
     if(!xiumi(tab.url))throw new Error("请选择秀米编辑页。");
+    if(paperMode()===$("flipWrite").hidden)throw Error("稿件已变化，请重新打开写入窗口。");
+    if(paperMode())return await sendPaper(tab,checkOnly);
+    if(checkOnly)return;
     status.textContent="正在检查目标光标…";
     const check=async()=>(await runOn(tabId,editorReady,[],{allFrames:true})).filter(r=>r.result);
     let ready=await check();
@@ -130,27 +183,23 @@ on("write",async()=>{
       ready=await check();
     }
     if(ready.length!==1)throw new Error("未找到唯一的可编辑光标。请在秀米空白正文点一下，不要选中文字，再试一次。也可以直接复制图文。");
-    const {html,count:flips}=FlipPages.output(doc,theme());
+    const {html}=FlipPages.output(doc,theme());
     if(html.length>24000000)throw new Error("图文较大，请改用带图 Word 或复制图文。");
     const count=doc.blocks.filter(b=>b.type==="image").length;
     const icons=(html.match(/<img aria-hidden="true"/g)||[]).length+(theme().tree?0:theme().composition?.heading?.ornament?doc.blocks.filter(b=>b.type==="heading").length:0);
     const text=doc.blocks.filter(b=>b.text).map(b=>b.text);
     status.textContent="正在插入整篇图文并核对内容…";
-    const [res]=await runOn(tabId,writeArticle,[html,text,count,flips],{documentIds:[ready[0].documentId]});
-    if(flips&&res?.result?.flips!==flips){
-      throw Error("秀米中仅确认 "+(res?.result?.flips||0)+" / "+flips+" 组点击动画，编辑器可能过滤了 SVG。请先检查已插入的内容，勿重复写入。可在「SVG 点击翻页」选择图床组装，或导出离线网页。");
-    }
+    const [res]=await runOn(tabId,writeArticle,[html,text,count],{documentIds:[ready[0].documentId]});
     if(!res?.result?.ok)throw new Error("没有确认图文完整写入。请先在秀米检查是否已有部分内容，必要时撤销，再使用复制或导出 Word。");
     if(res.result.imgs<count+icons){
       status.textContent="文字已经插入，秀米可能过滤了部分标题装饰或配图。请在秀米预览中核对，避免重复插入。";
       return;
     }
-    if(flips)status.textContent="插入后检测到 "+flips+" 组 SVG 点击动画。请保存并重新打开草稿，确认手机预览可翻页。";
-    else{$("writeDialog").close();message("已在页面中检测到插入内容，请在秀米预览核对并保存。")}
+    $("writeDialog").close();message("已在页面中检测到插入内容，请在秀米预览核对并保存。")
     await focusTab(tab);
   }catch(err){status.textContent=err.message;if(home)await chrome.windows.update(home.id,{focused:true}).catch(()=>{})}
-  finally{$("write").disabled=false}
-});
+  finally{buttons.forEach(el=>el.disabled=false)}
+}
 (async function initialize(){
   await API.restoreConfig();
   let work;

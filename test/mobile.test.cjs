@@ -16,7 +16,10 @@ test("Chrome measures nested template widths and refreshes local checks",{
     const html=fs.readFileSync(page,"utf8").replace('<script src="connect.js"></script>',"")
       .replace("</body>",'<script src="fixture.js"></script></body>');
     fs.writeFileSync(page,html);
-    fs.writeFileSync(path.join(dir,"fixture.js"),"("+fixture.toString()+")()");
+    // Keep the page CSP and file URL intact. Like executeScript, give the
+    // injected function its own scope, with only the test location substituted.
+    const writer=new Function(fs.readFileSync(path.join(root,"xiumi-import.js"),"utf8")+"\nreturn pasteXiumiPaper;")();
+    fs.writeFileSync(path.join(dir,"fixture.js"),"("+fixture.toString()+")(location=>("+writer.toString()+"))");
     await driveHostedChrome(async({request,session,execute})=>{
       await request("POST",session+"/window/rect",{width:1320,height:900});
       await request("POST",session+"/url",{url:pathToFileURL(page).href});
@@ -32,7 +35,7 @@ test("Chrome measures nested template widths and refreshes local checks",{
     fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:300});
   }
 });
-async function fixture(){
+async function fixture(makeWriter){
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const wait=()=>new Promise(resolve=>setTimeout(resolve,850));
   try{
@@ -451,6 +454,58 @@ async function fixture(){
     await wait();
     check(front.transform.animVal.numberOfItems>0&&front.transform.animVal.getItem(0).matrix.e<=-16,"front did not move");
     area.remove();
+    // A visible SVG in an editable field isn't a Xiumi document component.
+    // Simulate the receiving editor with a real, in-memory ClipboardEvent.
+    document.body.dataset.fixture="waiting-xiumi";
+    const paste=makeWriter({protocol:"https:",hostname:"xiumi.us",pathname:"/studio/v5",href:"https://xiumi.us/studio/v5#/paper/for/new"});
+    const paper=document.createElement("article"),pageEl=document.createElement("div");
+    paper.className="tn-paper-document-root";pageEl.className="tn-page-inst";
+    paper.style.cssText="position:fixed;top:0;left:0;width:320px";pageEl.style.minHeight="40px";
+    paper.append(pageEl);document.body.append(paper);
+    const slicesInPaper=[],inst={pageMode:"flow",compElem:[pageEl],comp:{col1:{type:"group",items:slicesInPaper}}};
+    const managers={
+      clipboardManager:{createClipboard:(type,category,slices)=>({type,category,slices})},
+      editingManager:{facility:{createPaperCompByCharacter:(kind,{src})=>({img1:{type:"image",src}})},
+        queryFocusState:()=>"None",isEditingMode:()=>false}
+    };
+    const images=new Map(picDoc.blocks.map((b,i)=>[b.src,"https://img.xiumi.us/test/"+(i+1)+".jpg"]));
+    const services={
+      tower:{require:name=>managers[name]},
+      tnScrolledPageManager:{getActivePage:()=>({find:selector=>selector===".tn-page-inst"?{compInst:()=>inst}:null})},
+      wxArticleTransfer:{fetchBase64ImgsToStorage:async sources=>Object.fromEntries(sources.map(src=>[src,images.get(src)]))}
+    };
+    const previous=window.angular;
+    window.angular={element:()=>({injector:()=>({get:name=>services[name]})})};
+    function receive(event){
+      if(!(event instanceof ClipboardEvent))return;
+      const raw=event.clipboardData.getData("application/xiumi-comps; category=paper.comp");
+      if(!raw)return;
+      event.preventDefault();
+      const {type,category,slices}=JSON.parse(raw);
+      if(type!=="paper"||category!=="comp")return;
+      slicesInPaper.push(...slices);
+      for(const {editableSVG} of slices){
+        if(editableSVG?.type!=="editable-svg")continue;
+        const cell=document.createElement("div");
+        cell.className="tn-cell-editable-svg";cell.innerHTML=editableSVG.htmlCode;
+        pageEl.append(cell);
+      }
+    }
+    document.body.addEventListener("paste",receive);
+    try{
+      const parts=xiumiParts(picDoc),result=await paste(parts);
+      check(result.ok&&result.flips===1,"Xiumi paste "+JSON.stringify(result));
+      check(slicesInPaper.length===1&&pageEl.querySelector(".tn-cell-editable-svg svg animateTransform[begin='click']"),"missing Xiumi flip component");
+      for(const url of images.values())check(pageEl.innerHTML.includes(url),"missing hosted side "+url);
+      const verified=await paste(parts,true);
+      check(verified.ok&&slicesInPaper.length===1,"Xiumi verification "+JSON.stringify(verified));
+      slicesInPaper.length=0;
+      check(!(await paste(parts,true)).ok,"visible SVG without a paper component counted as saved");
+    }finally{
+      document.body.removeEventListener("paste",receive);
+      paper.remove();
+      if(previous===undefined)delete window.angular;else window.angular=previous;
+    }
     document.body.dataset.fixture="passed";
   }catch(e){document.body.dataset.fixture=e.message}
 }

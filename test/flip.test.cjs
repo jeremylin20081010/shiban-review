@@ -72,20 +72,8 @@ test("unknown markup and unsafe metadata cannot become executable SVG",()=>{
   for(const url of ["https://mmbiz.qpic.cn.evil.test/img","http://x.test/","data:text/html,a","https://a@mmecoa.qpic.cn/a"])assert.equal(F.hostedURL(url),"");
   assert.equal(F.hostedURL("http://mmbiz.qpic.cn/p?a=b&amp;c=d"),"https://mmbiz.qpic.cn/p?a=b&c=d");
 });
-test("injected writer does not count pre-existing or stripped SVGs as new turns",async()=>{
-  const ns="http://www.w3.org/2000/svg";
-  const el=(localName,attrs,children=[])=>({namespaceURI:ns,localName,getAttribute:k=>attrs[k]??null,children});
-  const art=complete=>el("svg",{viewBox:"0 0 1080 1600"},pair().map((b,i)=>el("image",{width:b.w,height:b.h,href:b.src},
-    complete&&i?[el("animateTransform",{attributeName:"transform",type:"translate",begin:"click",fill:"freeze",dur:"0.6s",to:"-1081 0"})]:[])));
-  for(const complete of [true,false]){
-    const svgs=[art(true)];
-    const host={textContent:"",getClientRects:()=>[1],closest:()=>null,querySelectorAll:k=>k==="svg"?svgs:[],querySelector:()=>null,contains:()=>true,focus(){},isConnected:true};
-    const selection={rangeCount:1,isCollapsed:true,anchorNode:{nodeType:1,closest:()=>host,isContentEditable:true},
-      getRangeAt:()=>({cloneRange:()=>({})}),removeAllRanges(){},addRange(){}};
-    let calls=0;
-    const injected=new Function("location","getSelection","document","setTimeout","return ("+write.toString()+");")(
-      {hostname:"xiumi.us"},()=>selection,{execCommand(){calls++;svgs.push(art(complete));return true}},f=>f());
-    const result=await injected("<section></section>",[],2,1);
-    assert.equal(calls,1);assert.equal(result.ok,complete);assert.equal(result.flips,complete?1:0);
-  }
+test("the old text caret is never a destination for a flip or an image-only album",async()=>{
+  const inject=new Function("location","return ("+write.toString()+");")({hostname:"xiumi.us"});
+  assert.equal(await inject("<img>",[],1),null);
+  assert.equal(await inject("<svg/>",["paragraph"],2,1),null);
 });

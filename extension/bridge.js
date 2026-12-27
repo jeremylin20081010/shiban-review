@@ -472,32 +472,12 @@ function waitForCaret(){
   });
 }
 async function writeArticle(html,plainText,expectedImages,expectedFlips=0){
-  if(!/(^|\.)xiumi\.us$/i.test(location.hostname))return null;
+  if(expectedFlips||!plainText.some(v=>v.trim())||!/(^|\.)xiumi\.us$/i.test(location.hostname))return null;
   let s=getSelection(),n=s?.anchorNode;
   const el=n?.nodeType===1?n:n?.parentElement;
   const host=el?.closest('[contenteditable="true"],[contenteditable=""]');
   if(!s?.rangeCount||!s.isCollapsed||!el?.isContentEditable||!host?.getClientRects().length||host.closest('nav,header,[role="toolbar"]'))return null;
   const range=s.getRangeAt(0).cloneRange(),before=host.textContent,oldImages=host.querySelectorAll("img").length;
-  // This function is injected on its own. Count only complete, newly inserted
-  // pages; existing icons and a static first frame are not a successful import.
-  function validFlip(node){
-    const ns="http://www.w3.org/2000/svg";
-    if(node.namespaceURI!==ns)return false;
-    const [x,y,w,h]=(node.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
-    const images=Array.from(node.children).filter(n=>n.namespaceURI===ns&&n.localName==="image");
-    if(x!==0||y!==0||!(w>0&&h>0)||images.length!==2)return false;
-    const urls=images.map(e=>e.getAttribute("href")||e.getAttribute("xlink:href")||"");
-    if(urls[0]===urls[1]||urls.some(v=>!/^data:image\/(?:png|jpeg|gif|avif|webp|bmp);base64,[\da-z+/]+=*$|^https:\/\/[^/\s]+\/\S+$/i.test(v)))return false;
-    if(images.some(e=>+e.getAttribute("width")!==w||+e.getAttribute("height")!==h))return false;
-    const motion=Array.from(images[1].children).find(n=>n.namespaceURI===ns&&n.localName==="animateTransform");
-    if(!motion||motion.getAttribute("attributeName")!=="transform"||motion.getAttribute("type")!=="translate"||
-      motion.getAttribute("begin")!=="click"||motion.getAttribute("fill")!=="freeze"||
-      !/^(?:\d+|\d*\.\d+)s$/.test(motion.getAttribute("dur"))||!(parseFloat(motion.getAttribute("dur"))>0))return false;
-    const [dx,dy]=(motion.getAttribute("to")||"").trim().split(/[\s,]+/).map(Number);
-    return Number.isFinite(dx)&&Number.isFinite(dy)&&(Math.abs(dx)>=w||Math.abs(dy)>=h);
-  }
-  const countFlips=()=>expectedFlips?Array.from(host.querySelectorAll("svg")).filter(validFlip):[];
-  const prior=new Set(countFlips());
   host.focus();s.removeAllRanges();s.addRange(range);
   if(!s.isCollapsed||!host.contains(s.anchorNode))return null;
   const ok=document.execCommand("insertHTML",false,html);
@@ -505,12 +485,8 @@ async function writeArticle(html,plainText,expectedImages,expectedFlips=0){
   const clean=x=>x.replace(/\s/g,"");
   const content=clean(host.textContent);
   const added=content.length-clean(before).length;
-  const after=countFlips();
-  const flips=Math.max(0,Math.min(after.length-prior.size,after.filter(node=>!prior.has(node)).length));
-  const ordinary=host.querySelectorAll("img").length-oldImages;
-  const imgs=ordinary+2*flips;
+  const imgs=host.querySelectorAll("img").length-oldImages;
   const seen=plainText.every(str=>content.includes(clean(str)));
   const styled=!!host.querySelector('p[style],section[style],span[style],img[style]');
-  const complete=flips===expectedFlips&&ordinary>=expectedImages-2*expectedFlips;
-  return {ok:ok&&host.isConnected&&seen&&added>=clean(plainText.join("")).length&&complete&&(styled||flips>0),imgs,flips,added};
+  return {ok:ok&&host.isConnected&&seen&&added>=clean(plainText.join("")).length&&imgs>=expectedImages&&styled,imgs,added};
 }
