@@ -114,7 +114,7 @@ on("sendBtn",async()=>{
   $("ordinaryWrite").hidden=paper;
   $("ordinaryNotes").hidden=paper;
   $("flipWrite").hidden=$("checkPaper").hidden=!paper;
-  const detail=book?"作为一本相册粘贴到正文，整本占 1 个 SVG 组件。":"一次粘贴 "+flips+" 组翻页和 "+(images-flips*2)+" 张普通图。"+(doc.blocks.length!==images?"文字按普通段落写入，不带模板装饰。":"");
+  const detail=book?"作为一个 SVG 插入。点目录照片选季，点页面往后翻，重开预览可重新选季。":"一次粘贴 "+flips+" 组翻页和 "+(images-flips*2)+" 张普通图。"+(doc.blocks.length!==images?"文字按普通段落写入，不带模板装饰。":"");
   $("flipWrite").textContent=paper?"请在秀米新建空白图文，保持排版模式，关闭弹窗，不用点文字框。点击下方上传按钮后，拾版会把 "+images+" 张图上传到所选秀米账号，"+detail+"请保持页面不变。不会自动保存或发布。":"";
   $("write").textContent=paper?"上传配图并插入正文":"整篇插入光标处";
   $("writeStatus").textContent="";show("writeDialog");await loadTabs("dest");

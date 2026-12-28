@@ -65,7 +65,7 @@ const FlipPanel=(()=>{
   }
   function showBook(){
     try{
-      list.innerHTML=AlbumPages.build(selected().blocks).svg;
+      list.innerHTML=AlbumPages.build(selected().blocks,true).svg;
       $("flipIssues").textContent="";
     }catch(e){list.replaceChildren();$("flipIssues").textContent=e.message}
   }

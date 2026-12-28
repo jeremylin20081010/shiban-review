@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path");
-const source=["article","flip","xiumi-import"].map(name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8")).join("\n");
+const source=["article","album","flip","xiumi-import"].map(name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8")).join("\n");
 const {parts,writer}=new Function("globalThis",source+String.raw`
 const escapeHTML=s=>s,photoGroups=()=>({at:new Set()}),ShibanArticle=globalThis.ShibanArticle;
 return {parts:xiumiParts,writer:pasteXiumiPaper};`)({});
@@ -106,6 +106,24 @@ test("abort before insertion on failed storage, unexpected origin, nonempty pape
   input[1].photo="https://example.com/pic.png";
   assert.equal((await run(input)).reason,"format");
   assert.deepEqual([stats.uploads,stats.pastes],[0,0]);
+});
+test("a 23-picture book keeps its local animations on insert and on recheck",async()=>{
+  const d=album();
+  d.blocks[0].flip.book={version:1,chapters:[4,7,11,16],pages:d.blocks.map(()=>({effect:"turn"}))};
+  const input=parts(d);
+  assert.equal(input.length,1);
+  assert.doesNotMatch(input[0].svg,/\.click|\bid="/);
+  const {run,items,stats}=mock();
+  assert.ok((await run(input)).ok);
+  const probe=[{...input[0],svg:input[0].svg.replace(/ href="[^"]+"/g,' href="picture"')}];
+  assert.ok((await run(probe,true)).ok);
+  const cell=items[0].editableSVG,saved=cell.htmlCode;
+  for(const bad of [saved.replace('begin="click"','begin="1s"'),saved.replace('restart="never"','restart="always"'),
+    saved.replace('transform="translate(1120 0)"','transform="translate(0 0)"')]){
+    cell.htmlCode=bad;
+    assert.ok(!(await run(probe,true)).ok);
+  }
+  assert.deepEqual([stats.uploads,stats.pastes],[23,1]);
 });
 // Exercise the book branch without depending on a particular album theme.
 function bookParts(n=3){

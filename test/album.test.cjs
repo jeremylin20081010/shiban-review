@@ -14,7 +14,7 @@ test("an interactive book stays a single SVG with four chapter links and source-
   d.blocks[0].flip=F.read(d.blocks[0].flip).flip;
   const {html}=F.output(d);
   const paper=parts(d);
-  assert.equal(paper.length,1);assert.equal(paper[0].svg,html);
+  assert.equal(paper.length,1);assert.equal(paper[0].svg,A.build(d.blocks,true).svg);
   assert.equal(html.match(/<svg\b/g).length,1);
   assert.deepEqual([...html.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]),d.blocks.map(x=>x.src));
   const ids=Array.from(html.matchAll(/\bid="(\w+)"/g),m=>m[1]);
@@ -24,6 +24,24 @@ test("an interactive book stays a single SVG with four chapter links and source-
   assert.match(html,/sbNext9\.click/);
   d.blocks.pop();
   assert.throws(()=>F.output(d),/页数/);
+});
+test("Xiumi always uses local clicks and the portable JSON uses the same preview",()=>{
+  const d=sample(),raw=d.blocks[0].flip;
+  const svg=parts(d)[0].svg;
+  assert.doesNotMatch(svg,/\bid=|\.click|url\(#|<set\b|<defs|<script|foreignObject|on(?:load|click)=|clip-path|display="none"/);
+  assert.equal(svg.match(/<svg\b/g).length,1);
+  assert.equal(svg.match(/<image\b/g).length,d.blocks.length);
+  assert.equal(svg.match(/aria-label="[春夏秋冬]季"/g).length,4);
+  assert.deepEqual([...svg.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]).sort(),d.blocks.map(x=>x.src).sort());
+  for(const [element] of svg.matchAll(/<animate(?:Transform)?\b[^>]*>/g)){
+    assert.match(element,/begin="click"/);
+    assert.match(element,/restart="never"/);
+  }
+  raw.book.mode="portable";
+  d.blocks[0].flip=F.read(raw).flip;
+  assert.equal(d.blocks[0].flip.book.mode,"portable");
+  assert.equal(F.output(d).html,svg);
+  assert.equal(A.read({...raw.book,mode:"untrusted"}).mode,undefined);
 });
 test("book settings only allow built-in shapes and plain text",()=>{
   const d=sample(),b=d.blocks[0].flip.book;

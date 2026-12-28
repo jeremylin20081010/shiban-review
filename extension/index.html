@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
-<title>拾版 v1.16.2 · 图文自动排版</title>
+<title>拾版 v1.16.3 · 图文自动排版</title>
 <link rel="icon" href="icon32.png"><link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="proof.css">
 </head>
@@ -226,7 +226,7 @@
 <dialog id="flipDialog" class="feature">
   <h3>SVG 点击翻页<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
   <p id="flipPairIntro">正文编辑保留两张原图。写入秀米、复制图文和导出离线网页时，已启用的图组会自动合成。点击下方图片试翻。</p>
-  <p id="flipBookIntro" hidden>点封面翻开相册。第 2 页是目录，点照片直达春、夏、秋、冬。用页底按钮前后翻页，或返回目录。</p>
+  <p id="flipBookIntro" hidden>点封面翻开相册。第 2 页是目录，点照片直达春、夏、秋、冬。点页面继续往后翻。重新打开预览可再次选季。</p>
   <div id="flipIssues" role="status"></div>
   <div id="flipControls"><strong id="flipBookCount" hidden></strong><button id="flipAll" class="text">全部启用</button><button id="flipNone" class="text">全部展开</button><span class="fill"></span><button class="text" id="flipReplay">重播预览</button></div>
   <div id="flipList"></div>
@@ -287,7 +287,7 @@
 <dialog id="helpDialog">
   <h3>使用帮助<button class="icon close"><i data-icon="X"></i></button></h3>
   <a class="manual" href="manual.html" target="_blank" rel="noopener">打开完整使用手册</a>
-  <p><b>v1.16.2 · SVG 点击翻页</b><br>导入同尺寸的相邻 01a_封面.jpg、01b_内页.jpg 等配图 JSON，在右侧「SVG 点击翻页」预览。<a href="manual.html#flip" target="_blank" rel="noopener">查看步骤</a></p>
+  <p><b>v1.16.3 · SVG 点击翻页</b><br>导入同尺寸的相邻 01a_封面.jpg、01b_内页.jpg 等配图 JSON，在右侧「SVG 点击翻页」预览。<a href="manual.html#flip" target="_blank" rel="noopener">查看步骤</a></p>
   <p><b>公众号参考库</b><br>点左侧「公众号参考库」，搜索公众号或粘贴分享链接，按日期批量读取。预览后可只用模板、导入全文或导出合集。<a href="manual.html#wx" target="_blank" rel="noopener">查看步骤与收录范围</a></p>
   <p><b>自动复检</b><br>点「手机」切换预览宽度，展开「自动复检」定位疑点。在「校对文章」用当前成稿对照一次原文，后续修改会继续核对。<a href="manual.html#preflight" target="_blank" rel="noopener">复检范围</a></p>
   <p><b>历史版本</b><br>在「送审」对比任意两个已保留版本。恢复会新建待复审版本，老师的链接继续有效。<a href="manual.html#history" target="_blank" rel="noopener">查看回退和定稿步骤</a></p>
@@ -303,7 +303,7 @@
 <dialog id="proof" aria-label="图文校对">
   <div class="pfBar">
     <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
-    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.16.2</span><span class="fill"></span>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.16.3</span><span class="fill"></span>
     <button id="pfDemo" class="text">试用示例</button>
     <button id="pfClear" class="text muted">清空校对</button>
     <button id="pfChange" class="outline" hidden>更换稿件</button>

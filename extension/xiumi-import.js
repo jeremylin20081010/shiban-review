@@ -3,7 +3,7 @@
 // Do not transfer a project, arbitrary markup, template data or account fields.
 function xiumiParts(doc){
   if(typeof AlbumPages!=="undefined"&&AlbumPages.has(doc.blocks)){
-    const part=AlbumPages.build(doc.blocks);
+    const part=AlbumPages.build(doc.blocks,true);
     if(!part.book||part.images!==doc.blocks.filter(b=>b.type==="image").length)
       throw Error("相册图片与原稿数量不一致，请检查单册设置。");
     return [part];
@@ -57,6 +57,7 @@ async function pasteXiumiPaper(parts,checkOnly=false){
           ids.add(v);
         }
         if(motion&&(k==="begin"||k==="end")){
+          if(k==="begin"&&v==="click")clicks++;
           for(const [,id,event] of v.matchAll(/(?:^|;)\s*([\w:-]+)\.(click|begin|end)\b/g)){
             refs.add(id);
             if(event==="click")clicks++;
