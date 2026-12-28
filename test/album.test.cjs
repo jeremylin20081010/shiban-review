@@ -43,6 +43,26 @@ test("Xiumi always uses local clicks and the portable JSON uses the same preview
   assert.equal(F.output(d).html,svg);
   assert.equal(A.read({...raw.book,mode:"untrusted"}).mode,undefined);
 });
+test("directory returns reuse all originals and keep the forward-only format available",()=>{
+  for(const length of [7,8,23,60]){
+    const d=sample(),f=d.blocks[0].flip;
+    f.book.chapters=[3,4,5,6];
+    f.book.pages=Array.from({length},()=>({effect:"turn"}));
+    const other=d.blocks[0];
+    d.blocks=Array.from({length},(_,i)=>i?{...other,flip:undefined,src:"data:image/jpeg;base64,"+Buffer.from("q"+i).toString("base64")}:other);
+    assert.doesNotMatch(parts(d)[0].svg,/回目录/);
+    f.book.menu=true;
+    d.blocks[0].flip=F.read(f).flip;
+    const [part]=parts(d);
+    assert.ok(part.returns>=3);
+    assert.equal(F.output(d).html,part.svg);
+    assert.equal(part.svg.match(/回目录/g).length,length-2);
+    assert.equal(part.svg.match(/<svg\b/g).length,1);
+    assert.doesNotMatch(part.svg,/\bid=|\.click|<set\b|<script|url\(#/);
+    assert.deepEqual([...part.svg.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]).sort(),d.blocks.map(b=>b.src).sort());
+    assert.equal(A.read({...f.book,menu:"true"}).menu,undefined);
+  }
+});
 test("book settings only allow built-in shapes and plain text",()=>{
   const d=sample(),b=d.blocks[0].flip.book;
   b.title='"><script>alert(1)</script>';

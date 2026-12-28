@@ -14,7 +14,7 @@ function fixture(){
   };
   const blocks=effects.map((_,i)=>({type:"image",w:1080,h:1600,
     src:pixel(i)}));
-  blocks[0].flip={id:"01",side:"a",book:{version:1,chapters:[4,7,11,16],pages:effects.map(effect=>({effect}))}};
+  blocks[0].flip={id:"01",side:"a",book:{version:1,menu:true,chapters:[4,7,11,16],pages:effects.map(effect=>({effect}))}};
   return {svg:render({blocks})[0].svg,photos:blocks.map(b=>b.src)};
 }
 async function preview({svg,photos}){
@@ -39,8 +39,14 @@ async function preview({svg,photos}){
     return {p,target};
   }
   function current(){
-    const {target}=point(540,905);
-    return photos.indexOf(target.getAttribute("href"))+1;
+    const {p}=point(540,905);
+    const showing=Array.from(root.querySelectorAll("image")).filter(image=>{
+      const box=image.getBoundingClientRect();
+      return box.left<=p.x&&box.right>p.x&&box.top<=p.y&&box.bottom>p.y;
+    });
+    const top=showing.at(-1);
+    if(!top)throw Error("no photo at page center");
+    return photos.indexOf(top.getAttribute("href"))+1;
   }
   async function tap(x,y){
     const {target,p}=point(x,y);
@@ -48,6 +54,11 @@ async function preview({svg,photos}){
     await wait();
     return current();
   }
+  window.follow=async points=>{
+    const result=[];
+    for(const xy of points)result.push(await tap(...xy));
+    return result;
+  };
   window.trial=async function(jump,steps){
     const read=[];
     if(jump){
@@ -59,7 +70,7 @@ async function preview({svg,photos}){
   };
   return true;
 }
-test("Xiumi album works with no IDs, four directory taps and 23 sequential pages",{
+test("Xiumi album works with no IDs, 23 sequential pages and repeated returns to the directory",{
   skip:process.env.GITHUB_ACTIONS!=="true"||process.platform!=="win32"
 },async t=>{
   await drive(async({request,session,execute})=>{
@@ -75,5 +86,16 @@ test("Xiumi album works with no IDs, four directory taps and 23 sequential pages
     t.diagnostic("Sequential "+sequence.join(" > "));
     assert.deepEqual(sequence,Array.from({length:23},(_,i)=>i+1));
     assert.deepEqual(await run(null,1),[23]);
+    // Return directly from the credits. Re-enter both earlier and later
+    // seasons without opening a new document or touching the clock.
+    const home=[183,1760],autumn=[240,1160],spring=[224,700],summer=[805,700],winter=[801,1150];
+    const route=async points=>execute("return window.follow(arguments[0])",[points]);
+    const replay=await route([home,autumn,[500,660],home,spring,[900,1760],home,winter,home,summer]);
+    t.diagnostic("Re-entry "+replay.join(" > "));
+    assert.deepEqual(replay,[2,11,12,2,4,5,2,16,2,7]);
+    const again=await route([home,summer,home,[820,1750],home,autumn,home,spring,home,winter]);
+    assert.deepEqual(again,[2,7,2,3,2,11,2,4,2,16]);
+    assert.deepEqual(await route([home,[806,688],[507,910]]),[2,7,8]);
+    assert.deepEqual(await route([home,[900,1760]]),[8,9]);
   });
 });

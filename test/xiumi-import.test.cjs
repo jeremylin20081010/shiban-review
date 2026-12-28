@@ -107,6 +107,21 @@ test("abort before insertion on failed storage, unexpected origin, nonempty pape
   assert.equal((await run(input)).reason,"format");
   assert.deepEqual([stats.uploads,stats.pastes],[0,0]);
 });
+test("directory paths and return motion survive the writer and are checked on reload",async()=>{
+  const d=album();
+  d.blocks[0].flip.book={version:1,menu:true,chapters:[4,7,11,16],pages:d.blocks.map(()=>({effect:"turn"}))};
+  const input=parts(d),{run,items,stats}=mock();
+  assert.equal(input[0].returns,10);
+  assert.ok((await run(input)).ok);
+  assert.ok((await run(input,true)).ok);
+  const cell=items[0].editableSVG,saved=cell.htmlCode;
+  for(const bad of [saved.replace("M1500 1680h370","M1500 1680h0"),saved.replace("31500 0","0 0")]){
+    assert.notEqual(bad,saved);
+    cell.htmlCode=bad;
+    assert.ok(!(await run(input,true)).ok);
+  }
+  assert.deepEqual([stats.uploads,stats.pastes],[23,1]);
+});
 test("a 23-picture book keeps its local animations on insert and on recheck",async()=>{
   const d=album();
   d.blocks[0].flip.book={version:1,chapters:[4,7,11,16],pages:d.blocks.map(()=>({effect:"turn"}))};

@@ -11,7 +11,7 @@ const AlbumPages=(()=>{
     if(raw?.version!==1||!Array.isArray(raw.pages)||raw.pages.length<7||raw.pages.length>60||
       !Array.isArray(raw.chapters)||raw.chapters.length!==4||
       raw.chapters.some((n,i)=>!Number.isInteger(n)||n<3||n>=raw.pages.length||i>0&&n<=raw.chapters[i-1]))return null;
-    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
+    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),...(raw.menu===true?{menu:true}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
       dedication:safeText(raw.dedication,18)||"写给下一年的你",closing:safeText(raw.closing,14)||"谢谢你，一路同行",
       pages:raw.pages.map(p=>({effect:effects.includes(p?.effect)?p.effect:"turn",
         paper:color(p?.paper,paper),ink:color(p?.ink,red),label:safeText(p?.label,16),line:safeText(p?.line,21)}))};
@@ -128,7 +128,7 @@ const AlbumPages=(()=>{
         line("M-12 585C123 492 244 627 338 573S284 421 252 536S494 722 729 474",red,5,'stroke-dasharray="14 17"')+
         '<g>'+(begin?move(begin,"translate","-266 125;0 0"):"")+plane(807,446,1.64,5)+'</g>'+
         text(540,720,46,p.line||book.dedication,ink,500,"serif")+
-        (begin?text(540,1504,42,"轻点回到封面",red,600)+line("M202 1490H323M757 1490H878",red):text(540,1504,40,"重新打开相册，可再读一遍",red,600));
+        (begin?text(540,1504,42,"轻点回到封面",red,600)+line("M202 1490H323M757 1490H878",red):text(540,1504,40,book.menu?"纸飞机，飞回四季的起点":"重新打开相册，可再读一遍",red,600));
     }
     s+='<image x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+esc(src)+'"/>';
     if(!begin)return s+footer(i,book,null);
@@ -159,7 +159,10 @@ const AlbumPages=(()=>{
     const k=book.chapters.filter(start=>start<=i).length;
     const c=chapterInk[k-1]||red;
     const label=last?"终章":k?chapterNames[k-1]+"  ·  航线":"序章";
-    s+=text(66,1773,40,label,c,700,"serif","start")+text(535,1772,36,count,ink,600);
+    if(book.menu){
+      s+=rect(54,1705,298,102,"#f2e5ce",51)+line("M117 1737l-19 19 19 19",red,6)+
+        text(222,1772,42,"回目录",red,700)+text(540,1772,36,(last?"终":k?chapterNames[k-1]:"序")+"  ·  "+count,ink,600);
+    }else s+=text(66,1773,40,label,c,700,"serif","start")+text(535,1772,36,count,ink,600);
     if(last)return s+text(1012,1773,40,"四季有信",red,700,"serif","end");
     return s+rect(737,1705,289,102,c,51)+text(851,1772,41,"下一页","#fff9eb",700)+
       line("M944 1755h35m-15-16 16 16-16 16","#fff9eb",6);
@@ -184,7 +187,68 @@ const AlbumPages=(()=>{
     }
     return '<g>'+localMotion("translate",delta)+'<g>'+inner+content+'</g></g>';
   }
+  // A single strip holds the actual artwork. A tap bubbles only through
+  // ancestors. Every step shifts the strip once, carrying its own targets
+  // out of view. A chapter tap consumes all steps up to that chapter.
+  // The return target is just beyond the last step: it consumes any steps
+  // left in this pass, then cancels their combined offset in the same frame.
+  // No duplicate images, event-source IDs, clocks or nested SVG viewports.
+  function withDirectory(blocks,book){
+    const n=blocks.length,m=n-2,stride=1500;
+    // Keep headroom for the editor's HTML wrappers and XML parser depth.
+    const returns=Math.min(10,Math.floor(246/(m+1))-1);
+    const face=i=>sheet(blocks[i-1],i,book,null);
+    const directory=blocks[1],scale=Math.min(W/directory.w,1632/directory.h);
+    const w=Math.round(directory.w*scale),h=Math.round(directory.h*scale);
+    const left=Math.round((W-w)/2),top=1632-h>=170?Math.floor((1632-h)*.33):Math.floor((1632-h)/2);
+    const zones=new Map();
+    let arrows="";
+    for(let k=0;k<4;k++){
+      const x=Math.round(left+w*(k%2?.513:.05)),y=Math.round(top+h*(k>=2?.601:.308));
+      const ww=Math.round(w*.432),hh=Math.round(h*.277);
+      zones.set(book.chapters[k]-2,"M"+x+" "+y+"h"+ww+"v"+hh+"h-"+ww+"Z");
+      arrows+='<g aria-label="'+chapterNames[k]+'季"><circle cx="'+(x+ww-28)+'" cy="'+(y+35)+'" r="37" fill="'+chapterInk[k]+'"/>'+
+        line("M"+(x+ww-39)+" "+(y+45)+"l21 -21m-21 0h21v21","#fffbed",5)+'</g>';
+    }
+    const strip=join(m+1,j=>'<g transform="translate('+j*stride+' 0)">'+face(j+2)+(j?"":arrows)+'</g>');
+    const before=[],after=[];
+    const back=join(m,i=>"M"+(i+1)*stride+" 1680h370v160h-370Z");
+    const offset=(j)=>{
+      if(!j)return [0,0];
+      const fx=book.pages[j+1].effect;
+      return ({flight:[202,-154],wave:[100,227],letter:[0,293],snow:[-88,-151],
+        bloom:[244,82],scan:[0,-273],curtain:[-194,76],fade:[0,72]})[fx]||[j%2?162:-162,0];
+    };
+    // Offset differences telescope on multi-sheet jumps. Only the requested
+    // page eases into place, even on a jump from January straight to winter.
+    function layer(from,to,shape){
+      const a=offset(from),b=offset(to),d=(from-to)*stride;
+      const x=b[0]-a[0],y=b[1]-a[1];
+      const values=(d+x)+" "+y+";"+(d+Math.round(x*.21))+" "+Math.round(y*.21)+";"+d+" 0";
+      before.push("<g>"+localMotion("translate",values,".36s"));
+      after.push('<path fill="transparent" d="'+shape+'"/></g>');
+    }
+    for(let pass=0;pass<=returns;pass++){
+      if(pass===returns){
+        // Expose a non-interactive hint only after the last re-entry.
+        before.push("<g>"+localMotion("translate","-96000 0;-96000 0")+
+          "<g>"+localMotion("translate","96000 0;96000 0"));
+        after.push('<g transform="translate(96000 0)">'+rect(0,1680,370,160,paper)+
+          text(189,1770,36,"重开可重读",ink,500)+'</g></g>',"</g>");
+      }
+      for(let j=1;j<=m;j++){
+        const x=(j-1)*stride;
+        const next=j===1?"M602 1680h478v160H602Z":"M"+x+" 0h1080v1840H"+(x+370)+"v-160H"+x+"Z";
+        layer(j-1,j,next+(zones.get(j)||""));
+      }
+      if(pass<returns)layer(m,0,back);
+    }
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1840" width="100%" style="width:100%;height:auto;display:block;overflow:hidden;max-width:100%;cursor:pointer" aria-label="'+esc(book.title)+'">'+
+      rect(0,0,W,H,paper)+before.join("")+strip+after.reverse().join("")+turnPage(face(1),"turn")+'</svg>';
+    return {svg,w:W,h:H,book:true,images:n,returns};
+  }
   function portable(blocks,book){
+    if(book.menu)return withDirectory(blocks,book);
     const n=blocks.length,step=1120;
     const face=i=>sheet(blocks[i-1],i,book,null);
     // A chapter includes its earlier chapters, all initially off canvas.
@@ -224,7 +288,7 @@ const AlbumPages=(()=>{
     const book=read(blocks?.[0]?.flip?.book),n=blocks.length;
     if(!book||book.pages.length!==n||blocks.some(b=>b.type!=="image"))
       throw Error("相册结构已改变。请保留原页数与顺序，替换图片后再试。");
-    if(forXiumi||book.mode==="portable")return portable(blocks,book);
+    if(forXiumi||book.mode==="portable"||book.menu)return portable(blocks,book);
     // Source and destination state derive from the same navigation graph.
     const events=Array.from({length:n+1},()=>({enter:[],exit:[],forward:[]}));
     function link(from,to,key){

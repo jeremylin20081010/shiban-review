@@ -65,7 +65,10 @@ const FlipPanel=(()=>{
   }
   function showBook(){
     try{
-      list.innerHTML=AlbumPages.build(selected().blocks,true).svg;
+      const result=AlbumPages.build(selected().blocks,true);
+      list.innerHTML=result.svg;
+      $("flipBookIntro").textContent="点封面翻开。目录照片直达四季，也可点「从头读」。点页面继续。"+
+        (result.returns?"左下角「回目录」可重新选季。本册每次打开可返回 "+result.returns+" 次，用完点「重播预览」重新开始。":"重开预览可再次选季。");
       $("flipIssues").textContent="";
     }catch(e){list.replaceChildren();$("flipIssues").textContent=e.message}
   }
