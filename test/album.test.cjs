@@ -56,6 +56,7 @@ test("directory returns reuse all originals and keep the forward-only format ava
     const [part]=parts(d);
     assert.ok(part.returns>=3);
     assert.equal(F.output(d).html,part.svg);
+    assert.match(part.svg,/pointer-events="none" style="pointer-events:none"/);
     assert.equal(part.svg.match(/回目录/g).length,length-2);
     assert.equal(part.svg.match(/<svg\b/g).length,1);
     assert.doesNotMatch(part.svg,/\bid=|\.click|<set\b|<script|url\(#/);

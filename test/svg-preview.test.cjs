@@ -90,10 +90,11 @@ test("Xiumi album works with no IDs, 23 sequential pages and repeated returns to
     // seasons without opening a new document or touching the clock.
     const home=[183,1760],autumn=[240,1160],spring=[224,700],summer=[805,700],winter=[801,1150];
     const route=async points=>execute("return window.follow(arguments[0])",[points]);
-    const replay=await route([home,autumn,[500,660],home,spring,[900,1760],home,winter,home,summer]);
+    const replay=await route([home,[540,900],autumn,[500,660],home,spring,[900,1760],home,winter,home,summer]);
     t.diagnostic("Re-entry "+replay.join(" > "));
-    assert.deepEqual(replay,[2,11,12,2,4,5,2,16,2,7]);
+    assert.deepEqual(replay,[2,2,11,12,2,4,5,2,16,2,7]);
     const again=await route([home,summer,home,[820,1750],home,autumn,home,spring,home,winter]);
+    t.diagnostic("Same season "+again.join(" > "));
     assert.deepEqual(again,[2,7,2,3,2,11,2,4,2,16]);
     assert.deepEqual(await route([home,[806,688],[507,910]]),[2,7,8]);
     assert.deepEqual(await route([home,[900,1760]]),[8,9]);

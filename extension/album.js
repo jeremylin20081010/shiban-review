@@ -210,7 +210,9 @@ const AlbumPages=(()=>{
       arrows+='<g aria-label="'+chapterNames[k]+'季"><circle cx="'+(x+ww-28)+'" cy="'+(y+35)+'" r="37" fill="'+chapterInk[k]+'"/>'+
         line("M"+(x+ww-39)+" "+(y+45)+"l21 -21m-21 0h21v21","#fffbed",5)+'</g>';
     }
-    const strip=join(m+1,j=>'<g transform="translate('+j*stride+' 0)">'+face(j+2)+(j?"":arrows)+'</g>');
+    // An uncovered tap (e.g. on the credits) must stop at the backdrop.
+    // Letting it reach the pictures would fire every remaining ancestor.
+    const strip='<g pointer-events="none" style="pointer-events:none">'+join(m+1,j=>'<g transform="translate('+j*stride+' 0)">'+face(j+2)+(j?"":arrows)+'</g>')+'</g>';
     const before=[],after=[];
     const back=join(m,i=>"M"+(i+1)*stride+" 1680h370v160h-370Z");
     const offset=(j)=>{
