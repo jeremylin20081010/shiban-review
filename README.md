@@ -7,8 +7,8 @@
 <p align="center">把 Word 文稿和照片自动排成公众号图文，对照原文校对，用同一条链接送审和更新。</p>
 
 <p align="center">
-  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.16.1.zip"><strong>下载 v1.16.1 正式版 ZIP</strong></a> ·
-  <a href="https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.16.1">发布说明</a> ·
+  <a href="https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.17.0.zip"><strong>下载 v1.17.0 正式版 ZIP</strong></a> ·
+  <a href="https://github.com/jeremylin20081010/shiban-review/releases/tag/v1.17.0">发布说明</a> ·
   <a href="https://shiban-review.onrender.com/studio/">网页版创作台</a> ·
   <a href="https://shiban-review.onrender.com/admin/">审稿管理台</a>
 </p>
@@ -33,15 +33,15 @@
 | 给文章批注、改文或确认通过 | 在微信或浏览器打开作者发来的完整链接，无需安装插件或登录 |
 | 管理稿件、给同事授权、锁定定稿 | 用 GitHub 登录[审稿管理台](https://shiban-review.onrender.com/admin/)，需有相应权限 |
 
-## v1.17.0 · 老师审阅模式（main）
+## v1.17.0 · 阅读模式与修改模式
 
-打开审稿链接默认进入**阅读模式**，可以滑动、点照片或长按复制文字。要批注、改文或确认通过，先点顶部的**修改模式**。审核通过或收到新版后，页面自动回到阅读模式。
+老师打开审稿链接，默认进入**阅读模式**。滑动页面、轻点照片或长按选中文字时，批注框会保持关闭。
 
-在线审阅由审稿服务提供。服务更新后，老师重新打开原链接即可。离线审稿请用新版插件重新导出 HTML。[下载 main 源码包](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip) · [v1.17.0 发布说明](RELEASE-v1.17.0.md)
+要提意见，点顶部的**修改模式**，再选段落或照片。切换模式后，未提交的意见会留在当前标签页。审核通过、刷新页面或收到新版后，页面自动回到阅读模式。
 
-## v1.16.7 · 四季互动相册
+在线审阅可直接打开原链接。离线审阅请用 v1.17.0 重新导出 HTML。[老师审阅步骤](#老师改稿作者更新) · [发布说明](RELEASE-v1.17.0.md)
 
-整册模式需要 [main 源码包](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip) 或原 `Sync.cmd` 选 2 更新。旧正式版仍可处理普通双图翻页。
+## 四季互动相册
 
 导入在第一张图的 `flip.book` 中指定四季页码和动效的 JSON，点「SVG 点击翻页」试读。点目录的四张照片直达各季，或点「从头读」从序章开始。写入秀米时，整册使用一个 SVG。点当前页继续。带「回目录」的稿件可从任意内页或尾页重新选择季节。已写入的旧稿不会自动更新，请用新空白稿试翻并在手机预览核对。
 
@@ -49,7 +49,7 @@
 
 新 JSON 可在 `flip.book` 中加上 `"mode":"portable"`，让离线导出也使用同样的交互。旧 JSON 的离线导出保留双向翻页。
 
-## v1.16.1 更新
+## SVG 翻页与秀米写入
 
 纯图稿和 SVG 点击翻页稿现在以秀米图文组件插入正文，修复了稿件落入临时文字框的问题。写入前检查目标页，避免在已有内容的页面重复插入。「只核对正文」可在保存并重开稿件后检查图片数量、组件顺序和翻页结构。[完整更新日志](CHANGELOG.md)
 
@@ -94,7 +94,7 @@
 
 ## 安装 Chrome 插件
 
-1. 使用 Chrome 120 或更高版本。下载正式版 ZIP，完整解压到准备长期保留的目录。[下载 v1.16.1](https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.16.1.zip)
+1. 使用 Chrome 120 或更高版本。下载正式版 ZIP，完整解压到准备长期保留的目录。[下载 v1.17.0](https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.17.0.zip)
 2. 在地址栏打开 `chrome://extensions/`，开启「开发者模式」，点「加载已解压的扩展程序」。
 3. 选择 **`extension/`** 文件夹。这一层能同时看到 `manifest.json`、`index.html` 和 `manual.html`。
 4. 在 Chrome 工具栏点拾版图标。打开「校对文章」可查看版本号，点「使用帮助 → 打开完整使用手册」可按任务查阅。
@@ -183,7 +183,7 @@
 
 升级前先导出重要的 `.shiban` 工程，关闭工作台，沿用原插件目录和 Chrome 用户配置。卸载扩展或清除浏览器数据可能导致本机设置丢失。
 
-**手动升级**　完整解压正式版 ZIP，将新版 `extension/` 中的全部文件和子目录覆盖到 Chrome 正在使用的插件目录。在 `chrome://extensions/` 点拾版的「重新加载」，打开「校对文章」核对版本号。[下载 v1.16.1](https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.16.1.zip)
+**手动升级**　完整解压正式版 ZIP，将新版 `extension/` 中的全部文件和子目录覆盖到 Chrome 正在使用的插件目录。在 `chrome://extensions/` 点拾版的「重新加载」，打开「校对文章」核对版本号。[下载 v1.17.0](https://github.com/jeremylin20081010/shiban-review/archive/refs/tags/v1.17.0.zip)
 
 **Windows 自动同步（可选）**　已配置的用户可用原来的 `Sync.cmd`，选 `2` 立即同步，再到 Chrome 重新加载拾版。自动同步每 30 分钟检查一次 `main` 分支，可能早于正式版收到新代码。
 
