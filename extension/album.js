@@ -202,7 +202,7 @@ const AlbumPages=(()=>{
       '" values="'+values+'" keyTimes="'+times+'" calcMode="'+mode+'"'+duration+'/>';
     const group=(anim,children)=>'<g>'+anim+children+'</g>';
     const pose=(s,children)=>'<g transform="'+s+'">'+children+'</g>';
-    const print=face.replace(/<text\b/g,'<text pointer-events="none"');
+    const print=face;
     const parts=[];
     const ends=[];
     let depth=0;
@@ -213,7 +213,9 @@ const AlbumPages=(()=>{
     // Restore the coordinate system after each hinge so every panel shares
     // one local click. Flip sign discretely at the edge-on instant.
     function hinge(deg,start,end){
-      const samples=[1,.98,.93,.84,.73,.62,.52,.43,.35,.28,.22,.17,.13,.10,.077,.06,.045,.035];
+      // Geometric subdivision bounds the error from interpolating reciprocal
+      // scales so adjoining printed triangles stay joined at the crease.
+      const samples=Array.from({length:62},(_,i)=>Math.pow(.035,i/61));
       const scale=[1,...samples,...samples.slice().reverse(),1];
       const middle=scale.length/2;
       const times=scale.map((s,i)=>i===0?0:i===scale.length-1?1:

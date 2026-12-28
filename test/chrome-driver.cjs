@@ -21,7 +21,7 @@ async function driveHostedChrome(run,options={},headless=true){
       });
       request=async(method,route,payload)=>{
         const rs=await fetch("http://127.0.0.1:"+port+route,{method,redirect:"error",
-          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(15000),
+          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(route==="/session"?45000:20000),
           body:payload===undefined?undefined:JSON.stringify(payload)});
         const result=await rs.json();
         if(!rs.ok)throw Error("WebDriver: "+rs.status);
