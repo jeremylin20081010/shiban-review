@@ -33,7 +33,7 @@
 | 给文章批注、改文或确认通过 | 在微信或浏览器打开作者发来的完整链接，无需安装插件或登录 |
 | 管理稿件、给同事授权、锁定定稿 | 用 GitHub 登录[审稿管理台](https://shiban-review.onrender.com/admin/)，需有相应权限 |
 
-## v1.16.6 · 四季互动相册（main）
+## v1.16.7 · 四季互动相册（main）
 
 整册模式需要 [main 源码包](https://github.com/jeremylin20081010/shiban-review/archive/refs/heads/main.zip) 或原 `Sync.cmd` 选 2 更新。旧正式版仍可处理普通双图翻页。
 

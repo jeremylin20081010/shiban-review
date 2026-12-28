@@ -78,8 +78,11 @@ test("story transitions stay inside local buttons and survive the article round 
   d.blocks[0].flip=F.read(f).flip;
   assert.equal(d.blocks[0].flip.book.story,true);
   const [part]=parts(d);
-  assert.equal(F.output(d).html,part.svg);
-  assert.equal(part.svg.match(/<image /g).length,d.blocks.length);
+  const sources=[...part.svg.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(sources.length,d.blocks.length);
+  const expanded=part.svg.replace(/ data-sheet="(\d+)"/g,(_,i)=>' href="'+sources[i]+'"');
+  assert.equal(F.output(d).html,expanded);
+  assert.match(expanded,/clip-path:polygon/);
   assert.match(part.svg,/aria-label="flight"/);
   assert.doesNotMatch(part.svg,/\bid=|\.click|<set\b|<script|url\(#/);
   assert.equal(A.read({...f.book,story:"true"}).story,undefined);

@@ -15,14 +15,16 @@ function fixture(){
   const blocks=effects.map((_,i)=>({type:"image",w:1080,h:1600,
     src:pixel(i)}));
   blocks[0].flip={id:"01",side:"a",book:{version:1,menu:true,story:true,chapters:[4,7,11,16],pages:effects.map(effect=>({effect}))}};
-  return {svg:render({blocks})[0].svg,photos:blocks.map(b=>b.src)};
+  const photos=blocks.map(b=>b.src);
+  const svg=render({blocks})[0].svg.replace(/ data-sheet="(\d+)"/g,(_,i)=>' href="'+photos[Number(i)+1]+'"');
+  return {svg,photos};
 }
 async function preview({svg,photos}){
   // Keep an editor instance in this document while testing the stripped clone.
   const editor=document.createElement("div");
   editor.innerHTML=svg;
   document.body.append(editor);
-  const wait=()=>new Promise(resolve=>setTimeout(resolve,997));
+  const wait=()=>new Promise(resolve=>setTimeout(resolve,1180));
   let copy,root;
   function open(){
     copy?.remove();
@@ -41,6 +43,7 @@ async function preview({svg,photos}){
   function current(){
     const {p}=point(540,905);
     const showing=Array.from(root.querySelectorAll("image")).filter(image=>{
+      if(image.closest('g[aria-label="flight"]'))return false;
       const box=image.getBoundingClientRect();
       return box.left<=p.x&&box.right>p.x&&box.top<=p.y&&box.bottom>p.y;
     });
@@ -60,6 +63,12 @@ async function preview({svg,photos}){
       const art=effect.querySelector('g[pointer-events="none"]');
       const bounds=art.getBoundingClientRect(),box=root.getBoundingClientRect();
       if(bounds.right<box.x||bounds.left>box.right||bounds.bottom<box.y||bounds.top>box.bottom)throw Error("effect out of view");
+      if(effect.getAttribute("aria-label")==="flight"){
+        const panels=[...effect.querySelectorAll("image")];
+        if(panels.length!==8||panels.some(p=>p.getAttribute("href")!==photos[8]))throw Error("wrong paper texture");
+        if(!getComputedStyle(panels[0].parentNode).clipPath.startsWith("polygon"))throw Error("lost crease");
+        await new Promise(resolve=>setTimeout(resolve,500));
+      }
       effectsSeen.add(effect.getAttribute("aria-label"));
     }
     await wait();
@@ -71,7 +80,7 @@ async function preview({svg,photos}){
     const box=root.getBoundingClientRect(),top=a.getBoundingClientRect().top;
     const result=[];
     const ready=tap(850,1755),start=performance.now();
-    while(performance.now()-start<650){
+    while(performance.now()-start<870){
       await new Promise(requestAnimationFrame);
       const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
       if(Math.abs(x.right-y.left)>1||Math.abs(x.top-top)>1||Math.abs(y.top-top)>1)throw Error("gap or vertical drift");
@@ -122,7 +131,11 @@ test("Xiumi album works with no IDs, 23 sequential pages and repeated returns to
     // Return directly from the credits. Re-enter both earlier and later
     // seasons without opening a new document or touching the clock.
     const home=[183,1760],autumn=[240,1160],spring=[224,700],summer=[805,700],winter=[801,1150];
-    const route=async points=>execute("return window.follow(arguments[0])",[points]);
+    const route=async points=>{
+      const result=[];
+      for(let i=0;i<points.length;i+=5)result.push(...await execute("return window.follow(arguments[0])",[points.slice(i,i+5)]));
+      return result;
+    };
     const replay=await route([home,[540,900],autumn,[500,660],home,spring,[900,1760],home,winter,home,summer]);
     t.diagnostic("Re-entry "+replay.join(" > "));
     assert.deepEqual(replay,[2,2,11,12,2,4,5,2,16,2,7]);

@@ -122,6 +122,20 @@ test("directory paths and return motion survive the writer and are checked on re
   }
   assert.deepEqual([stats.uploads,stats.pastes],[23,1]);
 });
+test("paper facets reuse the one source upload including after reopening",async()=>{
+  const d=album(),pages=d.blocks.map((_,i)=>({effect:i===9?"flight":"turn"}));
+  d.blocks[0].flip.book={version:1,menu:true,story:true,chapters:[4,7,11,16],pages};
+  const input=parts(d),{run,items,stats}=mock();
+  assert.ok((await run(input)).ok);
+  assert.equal(stats.uploads,23);
+  const checked=[{...input[0],svg:input[0].svg.replace(/ href="[^"]+"/g,' href="picture"')}];
+  assert.ok((await run(checked,true)).ok);
+  const cell=items[0].editableSVG;
+  const links=Array.from(cell.htmlCode.matchAll(/ href="([^"]+)"/g),m=>m[1]);
+  assert.equal(links[22],links[7]);
+  cell.htmlCode=cell.htmlCode.replaceAll(links[7],links[1]);
+  assert.ok(!(await run(checked,true)).ok);
+});
 test("a 23-picture book keeps its local animations on insert and on recheck",async()=>{
   const d=album();
   d.blocks[0].flip.book={version:1,chapters:[4,7,11,16],pages:d.blocks.map(()=>({effect:"turn"}))};

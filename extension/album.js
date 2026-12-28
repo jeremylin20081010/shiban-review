@@ -150,7 +150,7 @@ const AlbumPages=(()=>{
   // The preview can coexist with an editor copy or lose its IDs. Each
   // animation therefore listens on its own SVG group. No cross-node timing,
   // fragment URLs, CSS selector state or script is needed.
-  const localMotion=(type,values,dur=".48s")=>
+  const localMotion=(type,values,dur=".6s")=>
     '<animateTransform attributeName="transform" type="'+type+'" values="'+values+'" dur="'+dur+
     '" begin="click" fill="freeze" restart="never"/>';
   function localFooter(i,book){
@@ -193,8 +193,77 @@ const AlbumPages=(()=>{
   }
   // All motion is local to the hit path. Nested transforms share its click
   // by bubbling. Painted scenery is passive, even during rapid tapping.
+  // Split the real, printed page into panels around its top-centre nose.
+  // The 45-degree folds put both top corners on the centreline. The
+  // second pair of folds halves the angle, then the wing roots lift.
+  function foldPage(face,hit,x){
+    const duration=' begin="click" dur="1.8s" restart="never"';
+    const track=(type,values,times,mode="linear")=>'<animateTransform attributeName="transform" type="'+type+
+      '" values="'+values+'" keyTimes="'+times+'" calcMode="'+mode+'"'+duration+'/>';
+    const group=(anim,children)=>'<g>'+anim+children+'</g>';
+    const pose=(s,children)=>'<g transform="'+s+'">'+children+'</g>';
+    const print=face.replace(/<text\b/g,'<text pointer-events="none"');
+    const parts=[];
+    const ends=[];
+    let depth=0;
+    function fixed(t){parts.push('<g transform="'+t+'">');depth++}
+    function change(a){parts.push("<g>"+a);depth++}
+    const rounded=n=>+n.toFixed(5);
+    // Orthographic rotation about a crease projects to cosine scaling.
+    // Restore the coordinate system after each hinge so every panel shares
+    // one local click. Flip sign discretely at the edge-on instant.
+    function hinge(deg,start,end){
+      const samples=[1,.98,.93,.84,.73,.62,.52,.43,.35,.28,.22,.17,.13,.10,.077,.06,.045,.035];
+      const scale=[1,...samples,...samples.slice().reverse(),1];
+      const middle=scale.length/2;
+      const times=scale.map((s,i)=>i===0?0:i===scale.length-1?1:
+        rounded(start+(end-start)*(i<middle?Math.acos(s)/Math.PI:1-Math.acos(s)/Math.PI))).join(";");
+      const flip=track("scale","1 1;-1 1","0;"+rounded((start+end)/2),"discrete");
+      const stretch=power=>track("scale",scale.map(s=>rounded(s**power)+" 1").join(";"),times);
+      const rotate=a=>fixed("rotate("+a+")");
+      rotate(-deg);change(stretch(1));change(flip);rotate(deg);
+      ends.push(()=>{rotate(-deg);change(flip);change(stretch(-1));rotate(deg)});
+    }
+    function panel(points,tint){
+      const poly=points.map(([u,v])=>(540+u)+"px "+v+"px").join(",");
+      const edge=points.map(([u,v])=>(540+u)+","+v).join(" ");
+      const shade=tint?rect(0,0,W,H,tint):"";
+      parts.push('<g pointer-events="none" transform="translate(-540 0)">'+
+        '<g style="clip-path:polygon('+poly+')">'+print+shade+'</g>'+
+        '<polygon points="'+edge+'" fill="none" stroke="#734829" stroke-opacity=".28" stroke-width="2"/></g>');
+    }
+    const nose=[0,0],tail=[0,H],bend=540*(1+Math.SQRT2);
+    const bank=angle=>track("skewY","0;0;"+angle+";"+angle,"0;0.47;0.62;1");
+    // The two wings share a spine. Nested shears add as tangents.
+    change(bank(32));
+    for(const side of [1,-1]){
+      if(side<0)change(bank(-51.334));
+      const s=540*side,A=[s,0],B=[s,540],C=[s,rounded(bend)],D=[s,H];
+      const E=[s,rounded(540*(Math.SQRT2-1))];
+      panel([nose,C,D,tail],side===1?"":"#ffffff12");
+      const lag=side===1 ? .035 : 0;
+      hinge(22.5*side,.31+lag,.515+lag);
+      panel([nose,B,C],side===1?"#ffd08240":"#72442337");
+      hinge(45*side,.09+lag,.305+lag);
+      panel([nose,E,B],"#fff2c962");
+      ends.pop()();ends.pop()();
+      hinge(45*side,.09+lag,.305+lag);
+      panel([nose,A,E],"#ffecbd54");
+      ends.pop()();
+    }
+    const surface=parts.join("")+pose("translate("+(-540-x)+" 0)",hit)+"</g>".repeat(depth);
+    const shape=group(track("scale","1 1;1 1;.86 .79;.57 .47;.37 .27;.31 .22;.21 .15;.16 .12",
+      "0;0.095;0.29;0.46;0.60;0.72;0.87;1"),pose("translate(0 -920)",surface));
+    const turn=group(track("rotate","0;0;3;19;58;74;60;52","0;0.18;0.30;0.47;0.64;0.76;0.90;1"),shape);
+    const fly=group(track("translate","0 0;0 0;0 41;-41 80;-96 120;-76 133;79 104;373 -30;740 -265;1010 -522",
+      "0;0.12;0.29;0.46;0.60;0.67;0.76;0.85;0.94;1"),turn);
+    const reveal='<animate attributeName="opacity" values="1;1"'+duration+'/>';
+    const align=track("translate","0 0;1080 0","0;0.0833333","discrete");
+    return '<g transform="translate('+x+' 0)" opacity="0" aria-label="flight">'+reveal+
+      group(align,pose("translate(540 920)",fly))+'</g>';
+  }
   function transitionArt(kind,hit,x){
-    const duration=' begin="click" dur="0.88s" restart="never"';
+    const duration=' begin="click" dur="1.1s" restart="never"';
     const motion=(type,values,times)=>'<animateTransform attributeName="transform" type="'+type+
       '" values="'+values+'" keyTimes="'+times+'"'+duration+'/>';
     const node=(anim,art,child)=>'<g>'+anim+(art?'<g pointer-events="none">'+art+'</g>':"")+child+'</g>';
@@ -204,34 +273,13 @@ const AlbumPages=(()=>{
     // The second panel is positioned relative to the first. The inverse
     // translation restores a stationary centre for the paper underneath.
     function pair(dx,left,right,child){
-      const offsets=[-dx,-Math.round(dx*.62),0,0,...(kind==="flight"?[0,0]:[-Math.round(dx*.72),-dx])];
+      const offsets=[-dx,-Math.round(dx*.62),0,0,-Math.round(dx*.72),-dx];
       const values=n=>offsets.map(a=>a*n+" 0").join(";");
       return moving(values(1),times,left,moving(values(-2),times,right,moving(values(1),times,"",child)));
     }
     const target='<g transform="translate('+(-540-x)+' -920)">'+hit+'</g>';
     let scene=target;
-    if(kind==="flight"){
-      // Two folded corners meet on a diagonal, pinch along a crease, then
-      // the folded sheet banks, lifts off and disappears beyond the frame.
-      const front='<path d="M-570-946H574L-567 951Z" fill="#fff7df"/>'+
-        '<path d="M-567 951L574-946 2-105Z" fill="#e2b780"/>'+
-        line("M-542-850L0-102 531-898","#c89967",5,'stroke-dasharray="14 14"');
-      const back='<path d="M570 946H-574L567-951Z" fill="#eed5aa"/>'+
-        '<path d="M-574 946L567-951 22 111Z" fill="#fffdf4"/>';
-      const dart='<path d="M-482-182 515-296-134 337-177 73-363 213-308 19Z" fill="#fffdf2" stroke="#693825" stroke-width="11" stroke-linejoin="round"/>'+
-        '<path d="M-308 19 515-296-177 73-363 213Z" fill="#efae6d" stroke="#693825" stroke-width="9" stroke-linejoin="round"/>'+
-        '<path d="M-177 73-134 337-95 39 515-296Z" fill="#d78955"/>'+
-        line("M-482-182 515-296-134 337","#693825",11);
-      // Collapse the paper into the central spine. The wing tips widen
-      // as the last fold closes, then bank together around the centre.
-      const foldTimes="0;0.39;0.47;0.51;0.54;0.57;0.6;0.63;0.66;1";
-      const wings=size(".001 .001;.001 .001;.54 .54;1 1.25;1.5 2.3;2 4;3 7;5 12;8 20;8 20",foldTimes,dart,target);
-      const foldedSheet=size("1 1;1 1;1 1;.81 .63;.62 .39;.49 .24;.33 .14;.20 .083;.125 .05;.125 .05",
-        foldTimes,"",pair(1180,front,back,wings));
-      const body=size("1 1;1 1;.75 .75;.42 .42;.29 .29","0;0.48;0.60;0.73;1","",foldedSheet);
-      scene=moving("0 0;0 0;-61 79;121 21;461 -216;996 -520","0;0.48;0.61;0.76;0.88;1","",
-        node(motion("rotate","0;0;14;-8;-15","0;0.48;0.64;0.81;1"),"",body));
-    }else if(kind==="glide"){
+    if(kind==="glide"){
       const trail=line("M-1010 355Q-606 379-486 197T-70 28","#fff7df",12,'stroke-dasharray="28 20"');
       scene=moving("-840 506;-414 151;120 -104;579 -278;1940 -610","0;0.23;0.50;0.73;1",trail+plane(0,0,1.97,5),target);
     }else if(kind==="curtain"){
@@ -271,7 +319,7 @@ const AlbumPages=(()=>{
       scene=moving("0 2130;0 1310;0 0;0 0;0 -1340;0 -2150",times,water,target);
     }else return hit;
     const visible='<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.92;1"'+duration+'/>';
-    const follow=kind==="glide"?'<g><animateTransform attributeName="transform" type="translate" begin="click" dur="0.88s" values="0 0;0 0;1080 0;1080 0" calcMode="spline" keyTimes="0;0.13636;0.73636;1" keySplines="0 0 1 1;0.32 0 0.24 1;0 0 1 1" restart="never"/>':'<g><animateTransform attributeName="transform" type="translate" values="0 0;1080 0" begin="click" calcMode="discrete" keyTimes="0;0.454545" dur="0.88s" restart="never"/>';
+    const follow=kind==="glide"?'<g><animateTransform attributeName="transform" type="translate" begin="click" dur="1.1s" values="0 0;0 0;1080 0;1080 0" calcMode="spline" keyTimes="0;0.13636;0.73636;1" keySplines="0 0 1 1;0.32 0 0.24 1;0 0 1 1" restart="never"/>':'<g><animateTransform attributeName="transform" type="translate" values="0 0;1080 0" begin="click" calcMode="discrete" keyTimes="0;0.454545" dur="1.1s" restart="never"/>';
     return '<g transform="translate('+x+' 0)" aria-label="'+kind+'" opacity="0">'+visible+
       follow+
       '<g transform="translate(540 920)">'+scene+'</g></g></g>';
@@ -282,7 +330,7 @@ const AlbumPages=(()=>{
   // The return target is just beyond the last step: it consumes any steps
   // left in this pass, then cancels their combined offset in the same frame.
   // No duplicate images, event-source IDs, clocks or nested SVG viewports.
-  function withDirectory(blocks,book){
+  function withDirectory(blocks,book,compact){
     const n=blocks.length,m=n-2,stride=W;
     // Keep headroom for the editor's HTML wrappers and XML parser depth.
     const returns=Math.min(10,Math.floor(268/(m+3))-1);
@@ -308,13 +356,13 @@ const AlbumPages=(()=>{
     // sheet changes only while covered. A chapter jump moves the strip
     // below the viewport before advancing any intervening steps.
     const story=book.story===true;
-    const time=' begin="click" dur="'+(story?"0.8s":"0.6s")+'"';
+    const time=' begin="click" dur="'+(story?"1s":"0.6s")+'"';
     const once=' fill="freeze" restart="never"';
     const transform=(values,config)=>'<animateTransform attributeName="transform" type="translate" values="'+values+'"'+time+config+'/>';
     const step=(x,attrs)=>transform("0 0;"+x+" 0",' calcMode="discrete" keyTimes="0;0.5"'+attrs);
     const ease=' calcMode="spline" keyTimes="0;0.5;1" keySplines="0.42 0 0.72 0.44;0.28 0.56 0.58 1"';
     const pan=story?"":transform("0 0;-540 0;-1080 0",ease);
-    const lock='<animate attributeName="pointer-events" values="none;none" begin="click" dur="'+(story?"0.89s":"0.6s")+'"/>';
+    const lock='<animate attributeName="pointer-events" values="none;none" begin="click" dur="'+(story?"1.11s":"0.6s")+'"/>';
     const slide=d=>transform("0 0;0 0;"+d+" 0;"+d+" 0",
       ' calcMode="spline" keyTimes="0;0.15;0.81;1" keySplines="0 0 1 1;0.32 0 0.24 1;0 0 1 1"'+once);
     const lift=()=>transform("0 0;0 1850;0 1850;0 0",' keyTimes="0;0.15;0.81;1"'+once);
@@ -327,8 +375,15 @@ const AlbumPages=(()=>{
       if(story){
         const fx=book.pages[to+1].effect;
         const glide=fx==="flight"&&book.pages[to].effect==="flight";
-        if(!viaMenu)active=transitionArt(glide?"glide":fx,trigger,from*stride);
-        before.push("<g>"+(viaMenu||active!==trigger&&!glide?step(d,once):slide(d)));
+        const fold=!viaMenu&&fx==="flight"&&!glide;
+        if(fold){
+          const page=face(from+2);
+          // Reuse the original upload for every printed facet.
+          const texture=compact?page.replace(/ href="[^"]+"/,' data-sheet="'+from+'"'):page;
+          active=foldPage(texture,trigger,from*stride);
+        }else if(!viaMenu)active=transitionArt(glide?"glide":fx,trigger,from*stride);
+        const cut=fold?step(d,once).replace('keyTimes="0;0.5"','keyTimes="0;0.15"'):step(d,once);
+        before.push("<g>"+(viaMenu||active!==trigger&&!glide?cut:slide(d)));
         if(viaMenu)before.push("<g>"+lift());
       }else{
         before.push("<g>"+step(d-(viaMenu?W:0),once));
@@ -356,8 +411,8 @@ const AlbumPages=(()=>{
       before.join("")+strip+after.reverse().join("")+'</g></g>'+turnPage(face(1),"turn")+'</svg>';
     return {svg,w:W,h:H,book:true,images:n,returns};
   }
-  function portable(blocks,book){
-    if(book.menu)return withDirectory(blocks,book);
+  function portable(blocks,book,compact){
+    if(book.menu)return withDirectory(blocks,book,compact);
     const n=blocks.length,step=1120;
     const face=i=>sheet(blocks[i-1],i,book,null);
     // A chapter includes its earlier chapters, all initially off canvas.
@@ -393,11 +448,11 @@ const AlbumPages=(()=>{
       face(2)+stack+turnPage(face(1),"turn")+'</svg>';
     return {svg,w:W,h:H,book:true,images:n};
   }
-  function build(blocks,forXiumi=false){
+  function build(blocks,forXiumi=false,compact=false){
     const book=read(blocks?.[0]?.flip?.book),n=blocks.length;
     if(!book||book.pages.length!==n||blocks.some(b=>b.type!=="image"))
       throw Error("相册结构已改变。请保留原页数与顺序，替换图片后再试。");
-    if(forXiumi||book.mode==="portable"||book.menu)return portable(blocks,book);
+    if(forXiumi||book.mode==="portable"||book.menu)return portable(blocks,book,compact);
     // Source and destination state derive from the same navigation graph.
     const events=Array.from({length:n+1},()=>({enter:[],exit:[],forward:[]}));
     function link(from,to,key){
