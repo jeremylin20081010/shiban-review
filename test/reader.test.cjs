@@ -44,7 +44,14 @@ async function exercise(data,offline){
   const check=(ok,message)=>{if(!ok)throw Error(message)};
   const click=id=>byId(id).click();
   const text=()=>document.querySelector("#content span")||document.querySelector("#content section");
-  const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+  // Response.json() may finish after the next timer tick in a cold browser.
+  async function waitFor(rendered,step){
+    for(let n=0;n<100;n++){
+      if(rendered())return;
+      await new Promise(resolve=>setTimeout(resolve,15));
+    }
+    throw Error(step+" · "+byId("msg")?.textContent);
+  }
   let requests=0,confirmations=0;
   window.confirm=()=>{confirmations++;return true};
   window.fetch=async(url,options)=>{
@@ -60,7 +67,7 @@ async function exercise(data,offline){
   };
   try{
     startReader(offline?data:null);
-    await tick();
+    await waitFor(()=>text()&&!byId("modes").hidden,"load article");
     const calls=requests;
     const first=text();
     check(byId("read").getAttribute("aria-pressed")==="true"&&byId("actions").hidden,"read first");
@@ -84,27 +91,31 @@ async function exercise(data,offline){
     check(!byId("panel").open&&requests===calls,"switch triggered a request");
     click("modify");click("resume");
     check(byId("value").value==="新文","draft lost");
-    click("apply");await tick();
+    click("apply");
+    await waitFor(()=>!byId("panel").open&&byId("log").querySelector("button"),"save edit");
     check(text().textContent==="新文","saved edit");
     click("read");
     const restore=byId("log").querySelector("button");
     check(restore.hidden,"read-only history");restore.click();
     check(!confirmations&&data.log.length===1,"unexpected restore");
-    click("modify");click("approve");await tick();
+    click("modify");click("approve");
+    await waitFor(()=>byId("ver").textContent.includes("已通过"),"approve");
     check(byId("actions").hidden&&data.stage==="approved"&&confirmations===1,"return after approval");
     if(offline){
       check(!byId("out").hidden&&requests===0,"offline export");
     }else{
       click("modify");click("global");
       byId("value").value="暂存意见";byId("value").dispatchEvent(new Event("input"));click("close");
-      data.version++;data.rev++;data.stage="review";click("refresh");await tick();
+      data.version++;data.rev++;data.stage="review";click("refresh");
+      await waitFor(()=>byId("ver").textContent.includes("待复审"),"load next version");
       check(byId("actions").hidden,"new version");
       click("modify");click("resume");
       check(byId("value").readOnly&&byId("comment").hidden,"stale draft");click("close");
-      data.stage="final";data.rev++;click("refresh");await tick();
+      data.stage="final";data.rev++;click("refresh");
+      await waitFor(()=>byId("ver").textContent.includes("已定稿"),"lock version");
       click("modify");text().click();
       check(byId("modes").hidden&&!byId("panel").open&&byId("draftText").textContent==="暂存意见","locked copy");
     }
     document.body.dataset.result="passed";
-  }catch(error){document.body.dataset.result=error.message}
+  }catch(error){document.body.dataset.result=error.stack||error.message}
 }
