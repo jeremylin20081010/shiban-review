@@ -24,7 +24,7 @@ test("Chrome measures nested template widths and refreshes local checks",{
       await request("POST",session+"/window/rect",{width:1320,height:900});
       await request("POST",session+"/url",{url:pathToFileURL(page).href});
       let result;
-      for(let i=0;i<150;i++){
+      for(let i=0;i<225;i++){
         result=await execute("return document.body?.dataset.fixture || ''");
         if(result&&!result.startsWith("waiting-"))break;
         await new Promise(resolve=>setTimeout(resolve,200));
@@ -506,6 +506,42 @@ async function fixture(makeWriter){
       paper.remove();
       if(previous===undefined)delete window.angular;else window.angular=previous;
     }
+
+    // Hit-test the displayed SVG rather than dispatching to a hidden navigation
+    // node. Only the SMIL in the album may change the active page.
+    document.body.dataset.fixture="waiting-book";
+    const effects=["turn","turn","turn","bloom","flight","scan","snow","letter"];
+    const bookBlocks=effects.map((_,i)=>makePhoto(i+1,"hsl("+(i*41)+" 80% 55%)"));
+    bookBlocks[0].flip={id:"01",side:"a",enabled:true,book:{
+      version:1,chapters:[4,5,6,7],pages:effects.map(effect=>({effect}))
+    }};
+    const album=AlbumPages.build(bookBlocks);
+    const reader=document.createElement("div");
+    reader.style.cssText="position:fixed;top:0;left:0;width:min(340px,54vh);z-index:2147483647";
+    reader.innerHTML=album.svg;
+    document.body.append(reader);
+    try{
+      check(reader.querySelectorAll("svg").length===1&&reader.querySelectorAll("image").length===8,"book must be one SVG with eight images");
+      function checkPage(page,action){
+        const open=[...reader.querySelectorAll('g[id^="sbPage"]')].filter(g=>
+          /^sbPage\d+$/.test(g.id)&&getComputedStyle(g).display!=="none"&&getComputedStyle(g).visibility==="visible");
+        check(open.length===1&&open[0].id==="sbPage"+page,action+" expected page "+page+", visible "+open.map(g=>g.id));
+      }
+      await wait();
+      checkPage(1,"cover");
+      for(const [step,to] of [["Next1",2],["Jump3",6],["Prev6",5],["Next5",6],["Home6",2],["Jump4",7],["Next7",8],["Next8",1]]){
+        const id="sb"+step;
+        document.body.dataset.fixture="waiting-book-"+id;
+        const rect=reader.querySelector("#"+id)?.getBoundingClientRect();
+        check(rect?.width>0&&rect.height>0,"missing book control "+id);
+        const clientX=rect.x+rect.width/2,clientY=rect.y+rect.height/2;
+        const hit=document.elementFromPoint(clientX,clientY);
+        check(hit?.id===id,"book "+id+" covered by "+(hit?.id||hit?.tagName));
+        hit.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,clientX,clientY,view:window}));
+        await wait();
+        checkPage(to,id);
+      }
+    }finally{reader.remove()}
     document.body.dataset.fixture="passed";
   }catch(e){document.body.dataset.fixture=e.message}
 }

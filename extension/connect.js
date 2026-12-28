@@ -103,15 +103,19 @@ on("saveTheme",()=>{
   $("captureDialog").close();message("模板已套用，后续文稿也将自动使用。");
 });
 function paperMode(){
-  return doc.blocks.length>0&&(doc.blocks.every(b=>b.type==="image")||FlipPages.plan(doc.blocks).enabled.length>0);
+  return doc.blocks.length>0&&(isAlbumPaper()||doc.blocks.every(b=>b.type==="image")||FlipPages.plan(doc.blocks).enabled.length>0);
+}
+function isAlbumPaper(){
+  return typeof AlbumPages!=="undefined"&&AlbumPages.has(doc.blocks);
 }
 on("sendBtn",async()=>{
-  const paper=paperMode(),flips=FlipPages.plan(doc.blocks).enabled.length;
+  const paper=paperMode(),book=isAlbumPaper(),flips=book?0:FlipPages.plan(doc.blocks).enabled.length;
   const images=doc.blocks.filter(b=>b.type==="image").length;
   $("ordinaryWrite").hidden=paper;
   $("ordinaryNotes").hidden=paper;
   $("flipWrite").hidden=$("checkPaper").hidden=!paper;
-  $("flipWrite").textContent=paper?"请在秀米新建空白图文，保持排版模式，关闭弹窗，不用点文字框。点击下方上传按钮后，拾版会把 "+images+" 张图上传到所选秀米账号，并一次粘贴 "+flips+" 组翻页和 "+(images-flips*2)+" 张普通图。"+(doc.blocks.length!==images?"文字按普通段落写入，不带模板装饰。":"")+"请保持页面不变。不会自动保存或发布。":"";
+  const detail=book?"作为一本相册粘贴到正文，整本占 1 个 SVG 组件。":"一次粘贴 "+flips+" 组翻页和 "+(images-flips*2)+" 张普通图。"+(doc.blocks.length!==images?"文字按普通段落写入，不带模板装饰。":"");
+  $("flipWrite").textContent=paper?"请在秀米新建空白图文，保持排版模式，关闭弹窗，不用点文字框。点击下方上传按钮后，拾版会把 "+images+" 张图上传到所选秀米账号，"+detail+"请保持页面不变。不会自动保存或发布。":"";
   $("write").textContent=paper?"上传配图并插入正文":"整篇插入光标处";
   $("writeStatus").textContent="";show("writeDialog");await loadTabs("dest");
 });
@@ -120,12 +124,13 @@ async function sendPaper(tab,checkOnly){
   const status=$("writeStatus");
   if(!/^https:\/\/(?:www\.)?xiumi\.us\/studio\/v5(?:[/?#]|$)/i.test(tab.url))throw Error("请选择秀米图文编辑器，不要选择预览或首页。");
   const parts=xiumiParts(doc);
+  const book=parts.length===1&&parts[0].book;
   const flips=parts.filter(p=>p.svg).length;
-  const images=parts.filter(p=>p.photo).length+2*flips;
+  const images=book?parts[0].images:parts.filter(p=>p.photo).length+2*flips;
   if(parts.reduce((n,p)=>n+(p.svg||p.photo||p.text).length,0)>24000000)throw Error("配图较大，请用「SVG 点击翻页 → 图床组装」。");
   status.textContent=checkOnly?"正在核对当前秀米正文…":"正在检查空白稿、转存 "+images+" 张配图并核对正文。请勿关闭或切换稿件。";
   // A check sends only structure, animation settings and the text to compare.
-  const input=checkOnly?parts.map(p=>p.svg?{...p,svg:p.svg.replace(/ href="[^"]+"/g,' href="picture"')}:p.photo?{photo:"picture"}:p):parts;
+  const input=checkOnly?parts.map(p=>p.svg?{...p,svg:p.svg.replace(/\s(?:xlink:)?href="[^"]+"/g,' href="picture"')}:p.photo?{photo:"picture"}:p):parts;
   let r;
   try{
     const [target]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>location.href});
@@ -135,15 +140,15 @@ async function sendPaper(tab,checkOnly){
     });
     r=frame?.result;
   }catch{throw Error("未能完成与秀米的通信。请先检查稿纸，点「只核对正文」，不要重复上传。")}
-  const counts="正文核对到 "+(r?.imgs||0)+" / "+images+" 张图、"+(r?.flips||0)+" / "+flips+" 组翻页。";
+  const counts="正文核对到 "+(r?.imgs||0)+" / "+images+" 张图、"+(r?.flips||0)+" / "+flips+(book?" 个整册 SVG 组件。":" 组翻页。");
   if(r?.ok){
-    status.textContent=counts+(checkOnly?"图文结构与动画设置吻合，仍请检查图片顺序和手机预览。":"请在秀米保存，重开后点「只核对正文」，再到微信手机预览试翻。");
+    status.textContent=counts+(checkOnly?(book?"相册结构与导航设置吻合，请在手机预览核对图序、翻页和目录跳转。":"图文结构与动画设置吻合，仍请检查图片顺序和手机预览。"):"请在秀米保存，重开后点「只核对正文」，再到微信手机预览试翻。");
     return;
   }
   const errors={
     editor:"没有找到秀米图文正文。请打开新版图文排版页，等白色稿纸加载完再试。",
     unsupported:"当前编辑器不支持组件粘贴，未插入。可用「SVG 点击翻页 → 图床组装」。",
-    format:"请使用内嵌配图的文章 JSON，先在拾版确认图片齐全。",
+    format:book?"请核对相册的内嵌配图和目录跳转，确认图片齐全且不重复。":"请使用内嵌配图的文章 JSON，先在拾版确认图片齐全。",
     nonempty:"目标已有正文，未上传或插入。请新建空白图文，或点「只核对正文」。",
     focus:"请关闭弹窗、退出写作模式，点一下稿纸外的空白处，再回拾版。未上传或插入。",
     changed:"目标稿或编辑状态已变，已停止，未插入正文。",

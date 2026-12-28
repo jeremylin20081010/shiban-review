@@ -98,6 +98,9 @@ hr{width:100%;border:0;border-top:1px solid var(--line);margin:10px 0}
 #flipIssues{color:#a34c22}
 #flipDialog{width:min(610px,95vw)}
 #flipControls{display:flex;align-items:center;gap:8px;margin:10px 0}
+#flipBookCount{font-size:14px;color:var(--purple)}
+#flipList.flipBook{width:min(100%,398px,37dvh);margin:0 auto 18px;box-shadow:0 3px 15px #30224021;line-height:0}
+#flipList.flipBook>svg{width:100%;height:auto;display:block}
 .flipRow{display:grid;grid-template-columns:40% minmax(0,1fr);gap:18px;padding:16px 0;border-top:1px solid var(--line);align-items:center}
 .flipRow strong{font-weight:650}
 .flipRow p{overflow-wrap:anywhere;line-height:1.5;margin:7px 0}

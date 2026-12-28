@@ -21,9 +21,13 @@ function mock(options={}){
   const items=[],urls=new Map();
   const stats={uploads:0,pastes:0,items,urls};
   const address={protocol:"https:",hostname:"xiumi.us",pathname:"/studio/v5",href:"https://xiumi.us/studio/v5#/paper/for/new"};
-  const visible={closest:()=>null,getClientRects:()=>[{}],querySelector:()=>true,querySelectorAll:()=>[{},{}]};
+  const visible=({editableSVG:{htmlCode}})=>{
+    const outerHTML=options.dom?options.dom(htmlCode):htmlCode;
+    return {outerHTML,closest:()=>null,getClientRects:()=>[{}],getBoundingClientRect:()=>({width:360,height:614}),
+      querySelector:()=>true,querySelectorAll:()=>outerHTML.match(/<image\b/g)||[]};
+  };
   const node={closest:()=>({}),isConnected:true,getClientRects:()=>[{}],
-    querySelectorAll:()=>options.hidden?[]:items.filter(x=>x.editableSVG).map(()=>visible)};
+    querySelectorAll:()=>options.hidden?[]:items.filter(x=>x.editableSVG).map(visible)};
   const page={pageMode:"flow",compElem:[node],comp:{col1:{items,type:"group"}}};
   const managers={
     editingManager:{queryFocusState:()=>options.focus,isEditingMode:()=>false,
@@ -102,4 +106,48 @@ test("abort before insertion on failed storage, unexpected origin, nonempty pape
   input[1].photo="https://example.com/pic.png";
   assert.equal((await run(input)).reason,"format");
   assert.deepEqual([stats.uploads,stats.pastes],[0,0]);
+});
+// Exercise the book branch without depending on a particular album theme.
+function bookParts(n=3){
+  const builder={has:()=>true,build:blocks=>{
+    const pages=blocks.map(({src},i)=>'<g id="sb'+i+'"><image href="'+src+'"/>'+
+      '<set attributeName="display" to="inline" begin="sb'+((i+n-1)%n)+'.click;sbIndex.click"/>'+
+      '<animateTransform attributeName="transform" type="translate" begin="sb'+i+'.click" dur="0.6s" to="0 20"/></g>');
+    return {book:true,w:1080,h:1840,images:n,svg:'<svg viewBox="0 0 1080 1840" width="100%">'+
+      pages.join("")+'<rect id="sbIndex" width="160" height="64"/></svg>'};
+  }};
+  const make=new Function("AlbumPages","return ("+parts.toString()+");")(builder);
+  return make({blocks:album().blocks.slice(0,n)});
+}
+test("a whole book is pasted as one SVG with ordered photos and rechecked without an upload",async()=>{
+  for(const n of [3,23]){
+    const input=bookParts(n);
+    assert.equal(input.length,1);
+    const {items,run,stats,urls}=mock({dom:svg=>svg.replace('width="100%"','width="360"').replace('/>','></image>')});
+    const r=await run(input);
+    assert.ok(r.ok,JSON.stringify(r));
+    assert.deepEqual([r.imgs,r.flips,r.visible,items.length,stats.uploads,stats.pastes],[n,1,1,1,n,1]);
+    const {editableSVG:cell}=items[0];
+    assert.deepEqual(cell.constraint.forceAspectRatio,{x:1080,y:1840});
+    assert.deepEqual(Array.from(cell.htmlCode.matchAll(/ href="([^"]+)"/g),m=>m[1].replace(/&amp;/g,"&")),[...urls.values()]);
+    const probe=[{...input[0],svg:input[0].svg.replace(/ href="[^"]+"/g,' href="picture"')}];
+    assert.ok((await run(probe,true)).ok);
+    assert.equal((await run(input)).reason,"nonempty");
+    const saved=cell.htmlCode;
+    for(const bad of [saved.replace('id="sbIndex"','id="sbMissing"'),
+      saved.replace('sbIndex.click','sb0.click'),saved.replace('sb'+(n-1)+'.click" dur','sb0.click" dur'),
+      saved.replace(/<image\b[^>]*>/,""),saved.replace('dur="0.6s"','dur="0s"')]){
+      cell.htmlCode=bad;
+      assert.ok(!(await run(probe,true)).ok);
+    }
+    assert.deepEqual([stats.uploads,stats.pastes],[n,1]);
+  }
+});
+test("unresolved book navigation stops before upload and a damaged rendering cannot pass",async()=>{
+  const input=bookParts(),invalid=[{...input[0],svg:input[0].svg.replace("sbIndex.click","sbMissing.click")}];
+  const {stats,run}=mock({dom:svg=>svg.replace('sb2.click','sb1.click')});
+  assert.equal((await run(invalid)).reason,"format");
+  assert.equal(stats.uploads,0);
+  assert.equal((await run(input)).reason,"hidden");
+  assert.deepEqual([stats.uploads,stats.pastes],[3,1]);
 });

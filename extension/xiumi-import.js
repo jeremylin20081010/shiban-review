@@ -2,6 +2,12 @@
 // Only generated SMIL, ordinary bitmaps and plain text cross the page boundary.
 // Do not transfer a project, arbitrary markup, template data or account fields.
 function xiumiParts(doc){
+  if(typeof AlbumPages!=="undefined"&&AlbumPages.has(doc.blocks)){
+    const part=AlbumPages.build(doc.blocks);
+    if(!part.book||part.images!==doc.blocks.filter(b=>b.type==="image").length)
+      throw Error("相册图片与原稿数量不一致，请检查单册设置。");
+    return [part];
+  }
   const plan=FlipPages.plan(doc.blocks);
   const turns=new Map(plan.enabled.map(f=>[f.i,f]));
   const parts=[];
@@ -28,10 +34,51 @@ async function pasteXiumiPaper(parts,checkOnly=false){
   const startURL=location.href;
   const mime="application/xiumi-comps; category=paper.comp";
   const inline=/^data:image\/(?:jpeg|png|gif|webp|bmp|avif);base64,[a-z\d+/]+=*$/i;
-  const photos=p=>p.svg?[...p.svg.matchAll(/ (?:xlink:)?href="([^"]+)"/g)].map(m=>m[1]):p.photo?[p.photo]:[];
+  const photos=p=>p.svg?[...p.svg.matchAll(/\s(?:xlink:)?href="([^"]+)"/g)].map(m=>m[1]):p.photo?[p.photo]:[];
   const images=parts.flatMap(photos);
   const turns=parts.filter(p=>p.svg).length;
-  if(!images.length||parts.some(p=>p.svg&&photos(p).length!==2))return fail("format");
+  const book=parts.length===1&&parts[0].book===true?parts[0]:null;
+  if(!images.length||(!book&&parts.some(p=>p.book||p.svg&&photos(p).length!==2)))return fail("format");
+  // Compare the generated navigation tree, not just the first transition.
+  // Ignore image URLs here (checked separately), attribute order and the
+  // difference between SVG self-closing elements and HTML serialization.
+  function navigation(svg){
+    const ids=new Set(),refs=new Set(),tree=[];
+    let clicks=0,pictures=0,roots=0;
+    for(const [,close,name,attrs] of svg.matchAll(/<(\/?)([\w:-]+)\b([^<>]*)>/g)){
+      if(close){tree.push("/"+name);continue}
+      if(name==="svg")roots++;
+      if(name==="image")pictures++;
+      const motion=/^(?:set|animate|animateTransform)$/.test(name);
+      const keys=[];
+      for(const [,k,v] of attrs.matchAll(/\s([\w:-]+)="([^"]*)"/g)){
+        if(k==="id"){
+          if(!v||ids.has(v))return "";
+          ids.add(v);
+        }
+        if(motion&&(k==="begin"||k==="end")){
+          for(const [,id,event] of v.matchAll(/(?:^|;)\s*([\w:-]+)\.(click|begin|end)\b/g)){
+            refs.add(id);
+            if(event==="click")clicks++;
+          }
+        }
+        // The editor may size its outer SVG to fit the paper.
+        if(name==="svg"&&(k==="width"||k==="height"))continue;
+        if(k==="clip-path"){
+          const ref=/^url\(#([\w:-]+)\)$/.exec(v);
+          if(ref)refs.add(ref[1]);
+        }
+        if(motion||/^(?:id|viewBox|x|y|width|height|transform|d|display|visibility|opacity|pointer-events|clip-path)$/.test(k))
+          keys.push(k+"="+v);
+      }
+      tree.push([name,keys.sort()]);
+      if(attrs.endsWith("/"))tree.push("/"+name);
+    }
+    return roots===1&&pictures===images.length&&clicks&&[...refs].every(id=>ids.has(id))?JSON.stringify(tree):"";
+  }
+  const expectedNav=book&&book.svg&&navigation(book.svg.replace(/\s(?:xlink:)?href="[^"]+"/g,""));
+  if(book&&(!expectedNav||book.images!==images.length||images.length<2||
+     (!checkOnly&&new Set(images).size!==images.length)))return fail("format");
   let stage="editor",uploaded=0;
   try{
     const ng=window.angular;
@@ -94,6 +141,10 @@ async function pasteXiumiPaper(parts,checkOnly=false){
       }
       if(!actual.svg)return false;
       const from=photos(actual),to=photos(expected);
+      if(expected.book){
+        return from.length===expected.images&&new Set(from.map(key)).size===expected.images&&
+          from.every((v,i)=>matchPhoto(v,to[i]))&&navigation(actual.svg)===expectedNav;
+      }
       if(from.length!==2||key(from[0])===key(from[1])||!from.every((v,i)=>matchPhoto(v,to[i])))return false;
       const a=actual.svg.match(/<animateTransform\b[^>]*>/i)?.[0]||"";
       const attr=(s,k)=>s.match(new RegExp('\\b'+k+'="([^"]+)"'))?.[1];
@@ -108,18 +159,23 @@ async function pasteXiumiPaper(parts,checkOnly=false){
         imgs+=photos(item).length;
       }
       const node=page.compElem[0];
-      const visible=[...node.querySelectorAll(".tn-cell-editable-svg svg")].filter(s=>
-        !s.closest('[contenteditable="true"]')&&s.getClientRects().length&&
-        s.querySelector('animateTransform[begin="click"]')&&s.querySelectorAll("image").length===2).length;
       const complete=count===want.length&&flips===turns&&imgs===images.length&&content.length===want.length;
-      const ok=complete&&visible>=turns;
+      const visible=[...node.querySelectorAll(".tn-cell-editable-svg svg")].filter(s=>{
+        if(s.closest('[contenteditable="true"]')||!s.getClientRects().length)return false;
+        if(!book)return s.querySelector('animateTransform[begin="click"]')&&s.querySelectorAll("image").length===2;
+        if(!complete||s.ownerSVGElement||s.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false)return false;
+        const rect=s.getBoundingClientRect();
+        return rect.width>0&&rect.height>0&&s.querySelectorAll("image").length===images.length&&
+          matches({svg:s.outerHTML},want[0]);
+      }).length;
+      const ok=complete&&(book?visible===1:visible>=turns);
       return {ok,reason:ok?"":complete?"hidden":"unconfirmed",flips,imgs,count,total:content.length,visible,uploaded};
     }
     if(checkOnly)return inspect(parts);
     if(!images.every(v=>inline.test(v)))return fail("format");
     const tower=injector.get("tower"),editor=tower.require("editingManager");
     const clipboard=tower.require("clipboardManager"),storage=injector.get("wxArticleTransfer");
-    if(!clipboard?.createClipboard||!storage?.fetchBase64ImgsToStorage||!editor?.facility?.createPaperCompByCharacter||
+    if(!clipboard?.createClipboard||!storage?.fetchBase64ImgsToStorage||(!book&&!editor?.facility?.createPaperCompByCharacter)||
        typeof DataTransfer!=="function"||typeof ClipboardEvent!=="function")return fail("unsupported");
     const blocked=()=>["Writable","Button"].includes(editor.queryFocusState?.())||
       editor.isEditingMode?.("pattern.fragment")||editor.isEditingMode?.("writing")||
@@ -147,12 +203,12 @@ async function pasteXiumiPaper(parts,checkOnly=false){
       hosted.set(src,dest);uploaded++;
     }
     stage="build";
-    const want=parts.map(p=>p.svg?{...p,svg:p.svg.replace(/ href="([^"]+)"/g,(_,src)=>
-      ' href="'+hosted.get(src).replace(/&/g,"&amp;")+'"')}:p.photo?{photo:hosted.get(p.photo)}:p);
+    const want=parts.map(p=>p.svg?{...p,svg:p.svg.replace(/(\s(?:xlink:)?href=")([^"]+)"/g,(_,attr,src)=>
+      attr+hosted.get(src).replace(/&/g,"&amp;")+'"')}:p.photo?{photo:hosted.get(p.photo)}:p);
     const components=want.map(p=>{
       if(p.svg){
-        const [a,b]=photos(p);
-        if(key(a)===key(b))throw Error();
+        const keys=photos(p).map(key);
+        if(keys.includes("")||new Set(keys).size!==keys.length)throw Error();
         return {
           _comp:{tplId:"paper-cp:editable-svg",style:{display:"contents"},pose:{display:"contents"},
             constraint:{pose:{resize:"h"},opMenu:{}}},

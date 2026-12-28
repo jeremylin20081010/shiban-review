@@ -1,0 +1,36 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const fs=require("node:fs"),path=require("node:path");
+const code=["article","album","flip","xiumi-import"].map(name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8")).join("\n");
+const {F,A,parts}=new Function("globalThis",code+"\nconst ShibanArticle=globalThis.ShibanArticle;return {F:FlipPages,A:AlbumPages,parts:xiumiParts}")({});
+function sample(){
+  const pages=["turn","fade","bloom","flight","wave","curtain","scan","snow","letter"].map(effect=>({effect}));
+  const blocks=pages.map((_,n)=>({type:"image",w:1080,h:1600,src:"data:image/jpeg;base64,"+Buffer.from("p"+n).toString("base64")}));
+  blocks[0].flip={id:"01",side:"a",book:{version:1,chapters:[3,5,7,8],pages}};
+  return {blocks};
+}
+test("an interactive book stays a single SVG with four chapter links and source-order images",()=>{
+  const d=sample();
+  d.blocks[0].flip=F.read(d.blocks[0].flip).flip;
+  const {html}=F.output(d);
+  const paper=parts(d);
+  assert.equal(paper.length,1);assert.equal(paper[0].svg,html);
+  assert.equal(html.match(/<svg\b/g).length,1);
+  assert.deepEqual([...html.matchAll(/ href="([^"]+)"/g)].map(m=>m[1]),d.blocks.map(x=>x.src));
+  const ids=Array.from(html.matchAll(/\bid="(\w+)"/g),m=>m[1]);
+  assert.equal(ids.length,new Set(ids).size);
+  for(const m of html.matchAll(/(sb\w+)\.click/g))assert.ok(ids.includes(m[1]),m[1]);
+  assert.equal(ids.filter(n=>n.startsWith("sbJump")).length,4);
+  assert.match(html,/sbNext9\.click/);
+  d.blocks.pop();
+  assert.throws(()=>F.output(d),/页数/);
+});
+test("book settings only allow built-in shapes and plain text",()=>{
+  const d=sample(),b=d.blocks[0].flip.book;
+  b.title='"><script>alert(1)</script>';
+  b.pages[0]={effect:"onclick",paper:'" onload="x',ink:"url(https://example.org)",line:"<image/>"};
+  const html=A.build(d.blocks).svg;
+  assert.doesNotMatch(html,/<script|<image\/>|onload=|onclick=|example\.org/);
+  assert.equal(A.read({...b,chapters:[3,3,9,11]}),null);
+  assert.equal(A.read({...b,pages:new Array(120).fill({})}),null);
+});

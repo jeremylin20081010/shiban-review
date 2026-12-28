@@ -2,8 +2,13 @@
 const FlipPanel=(()=>{
   const dialog=$("flipDialog"),list=$("flipList"),box=$("flipBox");
   const directions={left:"向左",right:"向右",up:"向上",down:"向下"};
-  let rows=[],original;
+  let rows=[],original,book=false;
   function status(blocks){
+    if(FlipPages.isAlbum(blocks)){
+      box.hidden=false;
+      $("flipSummary").textContent="整册试翻 · "+blocks.length+" 页。编辑时保留原图，写入时合成一个 SVG。";
+      return;
+    }
     const plan=FlipPages.plan(blocks);
     box.hidden=!plan.pairs.length&&!plan.issues.length;
     $("flipSummary").textContent="已启用 "+plan.enabled.length+" / "+plan.pairs.length+" 组"+
@@ -53,18 +58,33 @@ const FlipPanel=(()=>{
   }
   function selected(){
     if(original!==doc)throw Error("稿件已变化，请重新打开翻页设置。");
+    if(book)return original;
     const blocks=doc.blocks.slice();
     for(const {f} of rows)blocks[f.i]={...blocks[f.i],...FlipPages.read(f)};
     return {...doc,blocks};
   }
+  function showBook(){
+    try{
+      list.innerHTML=AlbumPages.build(selected().blocks).svg;
+      $("flipIssues").textContent="";
+    }catch(e){list.replaceChildren();$("flipIssues").textContent=e.message}
+  }
   on("flipOpen",()=>{
     original=doc;
-    const {pairs,issues}=FlipPages.plan(doc.blocks);
-    list.replaceChildren();rows=[];
-    $("flipIssues").textContent=issues.length?"第 "+issues.slice(0,10).join("、")+" 项未能配对。请检查正反面顺序、尺寸、重复图或图注。已保留原图。":"";
+    book=FlipPages.isAlbum(doc.blocks);
+    list.replaceChildren();rows=[];list.classList.toggle("flipBook",book);
+    for(const id of ["flipPairIntro","flipAll","flipNone","flipSave","flipApplyFirst"])$(id).hidden=book;
+    $("flipBookIntro").hidden=$("flipBookCount").hidden=!book;
+    $("flipBookCount").textContent=book?"互动相册 · "+doc.blocks.length+" 页":"";
+    $("flipDismiss").textContent=book?"关闭预览":"取消";
     $("flipHosting").open=false;
     $("flipLinks").value="";$("flipLinkStatus").textContent="";
-    pairs.forEach(card);
+    if(book)showBook();
+    else{
+      const {pairs,issues}=FlipPages.plan(doc.blocks);
+      $("flipIssues").textContent=issues.length?"第 "+issues.slice(0,10).join("、")+" 项未能配对。请检查正反面顺序、尺寸、重复图或图注。已保留原图。":"";
+      pairs.forEach(card);
+    }
     show("flipDialog");dialog.scrollTop=0;
   });
   dialog.addEventListener("close",()=>{list.replaceChildren();rows=[];original=null;$("flipLinks").value=""});
@@ -72,7 +92,7 @@ const FlipPanel=(()=>{
     try{const d=selected();change(d);dialog.close();message("已应用翻页设置。写入秀米时会自动合成。")}
     catch(e){message(e.message)}
   });
-  on("flipReplay",()=>rows.forEach(preview));
+  on("flipReplay",()=>book?showBook():rows.forEach(preview));
   for(const [key,state] of [["flipAll",true],["flipNone",false]])on(key,()=>{
     for(const row of rows){row.enabled.checked=state;preview(row)}
   });
@@ -116,7 +136,7 @@ const FlipPanel=(()=>{
       if(!count)throw Error("请先启用至少一组翻页。");
       if(html.includes("data:image/"))throw Error("当前模板还有内嵌装饰图，请改用无装饰的模板。");
       await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"})})]);
-      notice.textContent="已复制，包含 "+count+" 组翻页。请粘贴到空白图文并预览。";
+      notice.textContent=(book?"已复制整本相册。":"已复制，包含 "+count+" 组翻页。")+"请粘贴到空白图文并预览。";
     }catch(e){notice.textContent=e.message}
   });
   return {status};

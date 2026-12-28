@@ -10,6 +10,10 @@ const FlipPages=(()=>{
       flip.direction=directions.includes(v.direction)?v.direction:"left";
       flip.duration=Number.isFinite(v.duration)?Math.max(150,Math.min(3000,Math.round(v.duration))):600;
       flip.enabled=v.enabled!==false;
+      if(v.book&&typeof AlbumPages!=="undefined"){
+        const book=AlbumPages.read(v.book);
+        if(book)flip.book=book;
+      }
     }
     return {flip};
   }
@@ -61,9 +65,13 @@ const FlipPages=(()=>{
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" width="100%" style="display:block;width:100%;height:auto;overflow:hidden;cursor:pointer;" aria-label="'+
       escapeHTML("点击翻页 · "+(a.alt||a.name||"正面")+" / "+(b.alt||b.name||"背面"))+'">'+img(b)+img(a,motion)+'</svg>';
   }
+  function isAlbum(blocks){
+    return !!blocks[0]?.flip?.book&&typeof AlbumPages!=="undefined"&&AlbumPages.has(blocks);
+  }
   // Let the existing renderer choose each slot, then substitute only the generated
   // placeholders. An unbound slot is an error, never silently lose the reverse side.
   function output(doc,t){
+    if(isAlbum(doc.blocks))return {html:AlbumPages.build(doc.blocks).svg,count:1};
     const {enabled}=plan(doc.blocks);
     if(!enabled.length)return {html:renderArticle(doc,t),count:0};
     const slots=new Map(enabled.map(f=>[f.i,f]));
@@ -93,5 +101,5 @@ const FlipPages=(()=>{
       u.protocol="https:";return u.href;
     }catch{return ""}
   }
-  return {read,infer,plan,svg,output,hostedURL};
+  return {read,infer,plan,svg,output,hostedURL,isAlbum};
 })();

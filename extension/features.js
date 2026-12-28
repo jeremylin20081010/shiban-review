@@ -126,13 +126,21 @@ const ArticlePanel=(()=>{
     }
     const t=p.theme?.design?Design.make(p.theme.design):p.theme?.styles&&isColor(p.theme.color)?p.theme:null;
     const value=ArticleIO.pack(d,t);
-    const title=d.blocks.find(b=>b.type==="title")?.text||"未命名图文";
+    const book=FlipPages.isAlbum(d.blocks);
+    const title=d.blocks.find(b=>b.type==="title")?.text||(book?d.blocks[0].alt||"互动相册":"未命名图文");
     $("articleTitle").textContent=title;
-    $("articleStats").textContent=d.blocks.length+" 项 · "+n+" 张图片 · "+photoGroups(d.blocks).list.length+" 条图注"+(value.layout.capture?.tree?" · 已保存原模板组件":value.layout.capture?" · 仅段落样式":"");
-    const flips=FlipPages.plan(d.blocks);
-    if(flips.enabled.length)$("articleStats").textContent+=" · "+flips.enabled.length+" 组 SVG 点击翻页";
-    if(flips.issues.length)info+=" 有 "+flips.issues.length+" 处配对需检查，将保留原图。";
-    $("articleExcerpt").textContent=d.blocks.slice(0,9).map(b=>b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text.slice(0,90)).join("\n");
+    if(book){
+      $("articleStats").textContent="互动相册 · "+d.blocks.length+" 页 · 四季目录 · 1 个 SVG";
+      info+=" 导入后，点「SVG 点击翻页」试翻整册，写入时会合成一个 SVG。";
+    }else{
+      $("articleStats").textContent=d.blocks.length+" 项 · "+n+" 张图片 · "+photoGroups(d.blocks).list.length+" 条图注"+(value.layout.capture?.tree?" · 已保存原模板组件":value.layout.capture?" · 仅段落样式":"");
+      const flips=FlipPages.plan(d.blocks);
+      if(flips.enabled.length)$("articleStats").textContent+=" · "+flips.enabled.length+" 组 SVG 点击翻页";
+      if(flips.issues.length)info+=" 有 "+flips.issues.length+" 处配对需检查，将保留原图。";
+    }
+    $("articleExcerpt").textContent=d.blocks.slice(0,9).map((b,i)=>book?
+      String(i+1).padStart(2,"0")+"　"+(b.alt||b.name||"图片"):
+      b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text.slice(0,90)).join("\n");
     $("articleImages").textContent=[value.original?WxArchive.summary(value.original)+"。原文存档会随稿件 JSON 一起导出。":"",info].filter(Boolean).join("\n");
     $("articleKeepRow").hidden=doc.theme==="auto"&&!Object.keys(doc.options).length;
     $("articleKeep").checked=!$("articleKeepRow").hidden&&!t&&d.theme==="auto"&&!Object.keys(d.options).length;
