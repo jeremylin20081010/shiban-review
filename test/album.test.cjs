@@ -72,6 +72,18 @@ test("flattened 1080 by 1632 content sheets receive one footer and no duplicate 
   d.blocks[2].h=1080;
   assert.throws(()=>parts(d),/比例/);
 });
+test("story transitions stay inside local buttons and survive the article round trip",()=>{
+  const d=sample(),f=d.blocks[0].flip;
+  Object.assign(f.book,{menu:true,story:true,mode:"portable"});
+  d.blocks[0].flip=F.read(f).flip;
+  assert.equal(d.blocks[0].flip.book.story,true);
+  const [part]=parts(d);
+  assert.equal(F.output(d).html,part.svg);
+  assert.equal(part.svg.match(/<image /g).length,d.blocks.length);
+  assert.match(part.svg,/aria-label="flight"/);
+  assert.doesNotMatch(part.svg,/\bid=|\.click|<set\b|<script|url\(#/);
+  assert.equal(A.read({...f.book,story:"true"}).story,undefined);
+});
 test("book settings only allow built-in shapes and plain text",()=>{
   const d=sample(),b=d.blocks[0].flip.book;
   b.title='"><script>alert(1)</script>';

@@ -14,7 +14,7 @@ function fixture(){
   };
   const blocks=effects.map((_,i)=>({type:"image",w:1080,h:1600,
     src:pixel(i)}));
-  blocks[0].flip={id:"01",side:"a",book:{version:1,menu:true,chapters:[4,7,11,16],pages:effects.map(effect=>({effect}))}};
+  blocks[0].flip={id:"01",side:"a",book:{version:1,menu:true,story:true,chapters:[4,7,11,16],pages:effects.map(effect=>({effect}))}};
   return {svg:render({blocks})[0].svg,photos:blocks.map(b=>b.src)};
 }
 async function preview({svg,photos}){
@@ -22,7 +22,7 @@ async function preview({svg,photos}){
   const editor=document.createElement("div");
   editor.innerHTML=svg;
   document.body.append(editor);
-  const wait=()=>new Promise(resolve=>setTimeout(resolve,745));
+  const wait=()=>new Promise(resolve=>setTimeout(resolve,997));
   let copy,root;
   function open(){
     copy?.remove();
@@ -48,9 +48,20 @@ async function preview({svg,photos}){
     if(!top)throw Error("no photo at page center");
     return photos.indexOf(top.getAttribute("href"))+1;
   }
+  const effectsSeen=new Set();
+  window.played=()=>Array.from(effectsSeen);
   async function tap(x,y){
     const {target,p}=point(x,y);
     target.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window,clientX:p.x,clientY:p.y}));
+    const effect=target.closest('g[aria-label][opacity="0"]');
+    if(effect){
+      await new Promise(resolve=>setTimeout(resolve,390));
+      if(Number(getComputedStyle(effect).opacity)<0.5)throw Error("effect did not open");
+      const art=effect.querySelector('g[pointer-events="none"]');
+      const bounds=art.getBoundingClientRect(),box=root.getBoundingClientRect();
+      if(bounds.right<box.x||bounds.left>box.right||bounds.bottom<box.y||bounds.top>box.bottom)throw Error("effect out of view");
+      effectsSeen.add(effect.getAttribute("aria-label"));
+    }
     await wait();
     return current();
   }
@@ -105,6 +116,9 @@ test("Xiumi album works with no IDs, 23 sequential pages and repeated returns to
     t.diagnostic("Sequential "+sequence.join(" > "));
     assert.deepEqual(sequence,Array.from({length:23},(_,i)=>i+1));
     assert.deepEqual(await run(null,1),[23]);
+    const played=await execute("return window.played()");
+    t.diagnostic("Transitions "+played.join(" "));
+    assert.deepEqual(played.sort(),["bloom","curtain","flight","glide","letter","scan","snow","wave"]);
     // Return directly from the credits. Re-enter both earlier and later
     // seasons without opening a new document or touching the clock.
     const home=[183,1760],autumn=[240,1160],spring=[224,700],summer=[805,700],winter=[801,1150];

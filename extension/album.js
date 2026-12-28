@@ -11,7 +11,7 @@ const AlbumPages=(()=>{
     if(raw?.version!==1||!Array.isArray(raw.pages)||raw.pages.length<7||raw.pages.length>60||
       !Array.isArray(raw.chapters)||raw.chapters.length!==4||
       raw.chapters.some((n,i)=>!Number.isInteger(n)||n<3||n>=raw.pages.length||i>0&&n<=raw.chapters[i-1]))return null;
-    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),...(raw.menu===true?{menu:true,...(raw.sheets===true?{sheets:true}:{})}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
+    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),...(raw.menu===true?{menu:true,...(raw.story===true?{story:true}:{}),...(raw.sheets===true?{sheets:true}:{})}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
       dedication:safeText(raw.dedication,18)||"写给下一年的你",closing:safeText(raw.closing,14)||"谢谢你，一路同行",
       pages:raw.pages.map(p=>({effect:effects.includes(p?.effect)?p.effect:"turn",
         paper:color(p?.paper,paper),ink:color(p?.ink,red),label:safeText(p?.label,16),line:safeText(p?.line,21)}))};
@@ -191,6 +191,91 @@ const AlbumPages=(()=>{
     }
     return '<g>'+localMotion("translate",delta)+'<g>'+inner+content+'</g></g>';
   }
+  // All motion is local to the hit path. Nested transforms share its click
+  // by bubbling. Painted scenery is passive, even during rapid tapping.
+  function transitionArt(kind,hit,x){
+    const duration=' begin="click" dur="0.88s" restart="never"';
+    const motion=(type,values,times)=>'<animateTransform attributeName="transform" type="'+type+
+      '" values="'+values+'" keyTimes="'+times+'"'+duration+'/>';
+    const node=(anim,art,child)=>'<g>'+anim+(art?'<g pointer-events="none">'+art+'</g>':"")+child+'</g>';
+    const moving=(values,times,art,child)=>node(motion("translate",values,times),art,child);
+    const size=(values,times,art,child)=>node(motion("scale",values,times),art,child);
+    const times="0;0.18;0.4;0.48;0.77;1";
+    // The second panel is positioned relative to the first. The inverse
+    // translation restores a stationary centre for the paper underneath.
+    function pair(dx,left,right,child){
+      const offsets=[-dx,-Math.round(dx*.62),0,0,...(kind==="flight"?[0,0]:[-Math.round(dx*.72),-dx])];
+      const values=n=>offsets.map(a=>a*n+" 0").join(";");
+      return moving(values(1),times,left,moving(values(-2),times,right,moving(values(1),times,"",child)));
+    }
+    const target='<g transform="translate('+(-540-x)+' -920)">'+hit+'</g>';
+    let scene=target;
+    if(kind==="flight"){
+      // Two folded corners meet on a diagonal, pinch along a crease, then
+      // the folded sheet banks, lifts off and disappears beyond the frame.
+      const front='<path d="M-570-946H574L-567 951Z" fill="#fff7df"/>'+
+        '<path d="M-567 951L574-946 2-105Z" fill="#e2b780"/>'+
+        line("M-542-850L0-102 531-898","#c89967",5,'stroke-dasharray="14 14"');
+      const back='<path d="M570 946H-574L567-951Z" fill="#eed5aa"/>'+
+        '<path d="M-574 946L567-951 22 111Z" fill="#fffdf4"/>';
+      const dart='<path d="M-482-182 515-296-134 337-177 73-363 213-308 19Z" fill="#fffdf2" stroke="#693825" stroke-width="11" stroke-linejoin="round"/>'+
+        '<path d="M-308 19 515-296-177 73-363 213Z" fill="#efae6d" stroke="#693825" stroke-width="9" stroke-linejoin="round"/>'+
+        '<path d="M-177 73-134 337-95 39 515-296Z" fill="#d78955"/>'+
+        line("M-482-182 515-296-134 337","#693825",11);
+      // Collapse the paper into the central spine. The wing tips widen
+      // as the last fold closes, then bank together around the centre.
+      const foldTimes="0;0.39;0.47;0.51;0.54;0.57;0.6;0.63;0.66;1";
+      const wings=size(".001 .001;.001 .001;.54 .54;1 1.25;1.5 2.3;2 4;3 7;5 12;8 20;8 20",foldTimes,dart,target);
+      const foldedSheet=size("1 1;1 1;1 1;.81 .63;.62 .39;.49 .24;.33 .14;.20 .083;.125 .05;.125 .05",
+        foldTimes,"",pair(1180,front,back,wings));
+      const body=size("1 1;1 1;.75 .75;.42 .42;.29 .29","0;0.48;0.60;0.73;1","",foldedSheet);
+      scene=moving("0 0;0 0;-61 79;121 21;461 -216;996 -520","0;0.48;0.61;0.76;0.88;1","",
+        node(motion("rotate","0;0;14;-8;-15","0;0.48;0.64;0.81;1"),"",body));
+    }else if(kind==="glide"){
+      const trail=line("M-1010 355Q-606 379-486 197T-70 28","#fff7df",12,'stroke-dasharray="28 20"');
+      scene=moving("-840 506;-414 151;120 -104;579 -278;1940 -610","0;0.23;0.50;0.73;1",trail+plane(0,0,1.97,5),target);
+    }else if(kind==="curtain"){
+      const panel=rect(-565,-950,573,1900,"#8f1836")+join(5,i=>
+        '<path d="M'+(-550+i*111)+' -950q48 840 0 1900h75q-43-840 0-1900Z" fill="#60122c"/>')+
+        line("M0-950V950M-550 812H0","#e8bc71",12);
+      scene=pair(590,panel,'<g transform="scale(-1 1)">'+panel+'</g>',target);
+    }else if(kind==="letter"){
+      const envelope=rect(-561,-940,1122,1880,"#fae2b5")+
+        '<path d="M-560 925V-900L0-40 560-900V925Z" fill="#fff5d9"/>'+
+        line("M-560 680L0-40 560 680","#ca9158",7);
+      const flap='<path d="M-560 -930H560L0 46Z" fill="#f1c17b" stroke="#c28b50" stroke-width="6"/>'+
+        '<circle r="82" fill="#a42734"/>'+plane(0,0,.86);
+      const lid='<g transform="translate(0 930)">'+flap+'</g>';
+      const open=size("1 1;1 1;1 .04;1 -.72;1 -1","0;0.46;0.62;0.78;1",lid,
+        '<g transform="translate(0 930)">'+target+'</g>');
+      scene=moving("0 1910;0 1220;0 0;0 0;0 530;0 2100","0;0.2;0.40;0.51;0.76;1",envelope,
+        '<g transform="translate(0 -930)">'+open+'</g>');
+    }else if(kind==="scan"){
+      const screen=rect(-560,-946,1120,1892,"#101d35")+
+        text(0,-68,76,"> 1024.exe","#80ffce",700,"monospace")+
+        join(12,i=>rect(-343+i*58,37,43,55,i<10?"#80ffce":"#315969",4))+
+        rect(-550,898,1100,25,"#80ffce")+rect(-550,-922,1100,10,"#80ffce");
+      scene=moving("0 -1900;0 -1020;0 0;0 0;0 1320;0 1900",times,screen,target);
+    }else if(kind==="bloom"||kind==="snow"){
+      const winter=kind==="snow",hue=winter?"#19355e":"#f5ad99";
+      const motif=join(winter?6:5,i=>'<g transform="rotate('+i*(winter?60:72)+')">'+
+        (winter?line("M0 0V-420M-115-332L0-218 115-332","#fff",19):
+          '<path d="M0 35Q-290-172-37-406L0-360 37-406Q290-172 0 35" fill="#fff0d4"/>')+'</g>');
+      const seal='<circle r="1120" fill="'+hue+'"/>'+motif+'<circle r="46" fill="#ffe09a"/>';
+      scene=node(motion("rotate","-90;0;80","0;0.44;1"),"",
+        size(".001 .001;.34 .34;1 1;1 1;.24 .24;.001 .001",times,seal,target));
+    }else if(kind==="wave"){
+      const water='<path d="M-570-1060Q-290-1180 0-1060T570-1060V1150H-570Z" fill="#9cded8"/>'+
+        '<path d="M-570-762Q-290-920 0-762T570-762V1120H-570Z" fill="#247798"/>'+
+        line("M-570-712Q-290-870 0-712T570-712","#e3fbf7",15)+plane(0,-616,1.8);
+      scene=moving("0 2130;0 1310;0 0;0 0;0 -1340;0 -2150",times,water,target);
+    }else return hit;
+    const visible='<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.92;1"'+duration+'/>';
+    const follow=kind==="glide"?'<g><animateTransform attributeName="transform" type="translate" begin="click" dur="0.88s" values="0 0;0 0;1080 0;1080 0" calcMode="spline" keyTimes="0;0.13636;0.73636;1" keySplines="0 0 1 1;0.32 0 0.24 1;0 0 1 1" restart="never"/>':'<g><animateTransform attributeName="transform" type="translate" values="0 0;1080 0" begin="click" calcMode="discrete" keyTimes="0;0.454545" dur="0.88s" restart="never"/>';
+    return '<g transform="translate('+x+' 0)" aria-label="'+kind+'" opacity="0">'+visible+
+      follow+
+      '<g transform="translate(540 920)">'+scene+'</g></g></g>';
+  }
   // A single strip holds the actual artwork. A tap bubbles only through
   // ancestors. Every step shifts the strip once, carrying its own targets
   // out of view. A chapter tap consumes all steps up to that chapter.
@@ -219,25 +304,37 @@ const AlbumPages=(()=>{
     const strip='<g pointer-events="none" style="pointer-events:none">'+join(m,i=>'<g transform="translate('+(i+1)*stride+' 0)">'+face(i+3)+'</g>')+'</g>';
     const before=[],after=[];
     const back=join(m,i=>"M"+(i+1)*stride+" 1680h370v160h-370Z");
-    // A single, continuous slide for all ordinary turns. At the midpoint
-    // the two opposite discrete translations cancel in the same SVG frame.
-    // The strip is never cut to a partly visible destination or moved in Y.
-    const time=' dur="0.6s" begin="click"';
+    // A regular turn moves one whole sheet. On an illustrated turn the
+    // sheet changes only while covered. A chapter jump moves the strip
+    // below the viewport before advancing any intervening steps.
+    const story=book.story===true;
+    const time=' begin="click" dur="'+(story?"0.8s":"0.6s")+'"';
     const once=' fill="freeze" restart="never"';
     const transform=(values,config)=>'<animateTransform attributeName="transform" type="translate" values="'+values+'"'+time+config+'/>';
     const step=(x,attrs)=>transform("0 0;"+x+" 0",' calcMode="discrete" keyTimes="0;0.5"'+attrs);
     const ease=' calcMode="spline" keyTimes="0;0.5;1" keySplines="0.42 0 0.72 0.44;0.28 0.56 0.58 1"';
-    const pan=transform("0 0;-540 0;-1080 0",ease);
-    const lock='<animate attributeName="pointer-events" values="none;none"'+time+'/>';
-    // The directory is always underneath. On a jump, or when returning,
-    // cancel the horizontal pan and make the change while the strip is below
-    // the viewport. No unrelated page or blank inter-page gap is exposed.
-    function layer(from,to,shape){
+    const pan=story?"":transform("0 0;-540 0;-1080 0",ease);
+    const lock='<animate attributeName="pointer-events" values="none;none" begin="click" dur="'+(story?"0.89s":"0.6s")+'"/>';
+    const slide=d=>transform("0 0;0 0;"+d+" 0;"+d+" 0",
+      ' calcMode="spline" keyTimes="0;0.15;0.81;1" keySplines="0 0 1 1;0.32 0 0.24 1;0 0 1 1"'+once);
+    const lift=()=>transform("0 0;0 1850;0 1850;0 0",' keyTimes="0;0.15;0.81;1"'+once);
+    function layer(from,to,shape,jump=""){
       const viaMenu=from===0||to===0;
       const d=(from-to)*stride;
-      before.push("<g>"+step(d-(viaMenu?W:0),once));
-      if(viaMenu)before.push("<g>"+transform("0 0;540 1840;1080 0",ease+once));
-      after.push('<path fill="transparent" d="'+shape+'"/>'+(viaMenu?"</g>":"")+"</g>");
+      const path=s=>'<path fill="transparent" d="'+s+'"/>';
+      const trigger=path(shape);
+      let active=trigger;
+      if(story){
+        const fx=book.pages[to+1].effect;
+        const glide=fx==="flight"&&book.pages[to].effect==="flight";
+        if(!viaMenu)active=transitionArt(glide?"glide":fx,trigger,from*stride);
+        before.push("<g>"+(viaMenu||active!==trigger&&!glide?step(d,once):slide(d)));
+        if(viaMenu)before.push("<g>"+lift());
+      }else{
+        before.push("<g>"+step(d-(viaMenu?W:0),once));
+        if(viaMenu)before.push("<g>"+transform("0 0;540 1840;1080 0",ease+once));
+      }
+      after.push(active+(jump?path(jump):"")+(viaMenu?"</g>":"")+"</g>");
     }
     for(let pass=0;pass<=returns;pass++){
       if(pass===returns){
@@ -250,12 +347,12 @@ const AlbumPages=(()=>{
       for(let j=1;j<=m;j++){
         const x=(j-1)*stride;
         const next=j===1?"M602 1680h478v160H602Z":"M"+x+" 0h1080v1840H"+(x+370)+"v-160H"+x+"Z";
-        layer(j-1,j,next+(zones.get(j)||""));
+        layer(j-1,j,next,zones.get(j));
       }
       if(pass<returns)layer(m,0,back);
     }
     const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1840" width="100%" style="width:100%;height:auto;display:block;overflow:hidden;max-width:100%;cursor:pointer" aria-label="'+esc(book.title)+'">'+
-      '<g pointer-events="none">'+face(2)+arrows+'</g><g>'+pan+lock+'<g>'+step(W,"")+
+      '<g pointer-events="none">'+face(2)+arrows+'</g><g>'+pan+lock+'<g>'+(story?"":step(W,""))+
       before.join("")+strip+after.reverse().join("")+'</g></g>'+turnPage(face(1),"turn")+'</svg>';
     return {svg,w:W,h:H,book:true,images:n,returns};
   }
