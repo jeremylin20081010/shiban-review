@@ -11,7 +11,7 @@ const AlbumPages=(()=>{
     if(raw?.version!==1||!Array.isArray(raw.pages)||raw.pages.length<7||raw.pages.length>60||
       !Array.isArray(raw.chapters)||raw.chapters.length!==4||
       raw.chapters.some((n,i)=>!Number.isInteger(n)||n<3||n>=raw.pages.length||i>0&&n<=raw.chapters[i-1]))return null;
-    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),...(raw.menu===true?{menu:true}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
+    return {version:1,...(raw.mode==="portable"?{mode:"portable"}:{}),...(raw.menu===true?{menu:true,...(raw.sheets===true?{sheets:true}:{})}:{}),chapters:raw.chapters.slice(),title:safeText(raw.title,32)||"四季相册",
       dedication:safeText(raw.dedication,18)||"写给下一年的你",closing:safeText(raw.closing,14)||"谢谢你，一路同行",
       pages:raw.pages.map(p=>({effect:effects.includes(p?.effect)?p.effect:"turn",
         paper:color(p?.paper,paper),ink:color(p?.ink,red),label:safeText(p?.label,16),line:safeText(p?.line,21)}))};
@@ -113,6 +113,10 @@ const AlbumPages=(()=>{
     const p=book.pages[i-1],last=i===book.pages.length;
     const src=ShibanArticle.imageSrc(b.src);
     if(!src||!/^data:image\/|^https:\/\//.test(src)||!(b.w>0&&b.h>0&&b.w<=50000&&b.h<=50000))throw Error("请检查第 "+i+" 页照片及尺寸。");
+    if(book.sheets){
+      if(Math.abs(b.w*1632/b.h-W)>3)throw Error("第 "+i+" 页比例不符。请按 1080 × 1632 导出全部画板。");
+      return rect(0,0,W,H,p.paper)+'<image width="1080" height="1632" preserveAspectRatio="xMidYMid meet" href="'+esc(src)+'"/>'+footer(i,book,null);
+    }
     const scale=Math.min(W/b.w,(last?545:1632)/b.h);
     const w=Math.round(b.w*scale),h=Math.round(b.h*scale);
     const spare=1632-h,short=spare>=170,top=last?820:short?Math.floor(spare*.33):Math.floor(spare/2);
@@ -194,11 +198,11 @@ const AlbumPages=(()=>{
   // left in this pass, then cancels their combined offset in the same frame.
   // No duplicate images, event-source IDs, clocks or nested SVG viewports.
   function withDirectory(blocks,book){
-    const n=blocks.length,m=n-2,stride=1500;
+    const n=blocks.length,m=n-2,stride=W;
     // Keep headroom for the editor's HTML wrappers and XML parser depth.
-    const returns=Math.min(10,Math.floor(246/(m+1))-1);
+    const returns=Math.min(10,Math.floor(268/(m+3))-1);
     const face=i=>sheet(blocks[i-1],i,book,null);
-    const directory=blocks[1],scale=Math.min(W/directory.w,1632/directory.h);
+    const directory=book.sheets?{w:1080,h:1600}:blocks[1],scale=Math.min(W/directory.w,1632/directory.h);
     const w=Math.round(directory.w*scale),h=Math.round(directory.h*scale);
     const left=Math.round((W-w)/2),top=1632-h>=170?Math.floor((1632-h)*.33):Math.floor((1632-h)/2);
     const zones=new Map();
@@ -212,23 +216,28 @@ const AlbumPages=(()=>{
     }
     // An uncovered tap (e.g. on the credits) must stop at the backdrop.
     // Letting it reach the pictures would fire every remaining ancestor.
-    const strip='<g pointer-events="none" style="pointer-events:none">'+join(m+1,j=>'<g transform="translate('+j*stride+' 0)">'+face(j+2)+(j?"":arrows)+'</g>')+'</g>';
+    const strip='<g pointer-events="none" style="pointer-events:none">'+join(m,i=>'<g transform="translate('+(i+1)*stride+' 0)">'+face(i+3)+'</g>')+'</g>';
     const before=[],after=[];
     const back=join(m,i=>"M"+(i+1)*stride+" 1680h370v160h-370Z");
-    const offset=(j)=>{
-      if(!j)return [0,0];
-      const fx=book.pages[j+1].effect;
-      return ({flight:[202,-154],wave:[100,227],letter:[0,293],snow:[-88,-151],
-        bloom:[244,82],scan:[0,-273],curtain:[-194,76],fade:[0,72]})[fx]||[j%2?162:-162,0];
-    };
-    // Offset differences telescope on multi-sheet jumps. Only the requested
-    // page eases into place, even on a jump from January straight to winter.
+    // A single, continuous slide for all ordinary turns. At the midpoint
+    // the two opposite discrete translations cancel in the same SVG frame.
+    // The strip is never cut to a partly visible destination or moved in Y.
+    const time=' dur="0.6s" begin="click"';
+    const once=' fill="freeze" restart="never"';
+    const transform=(values,config)=>'<animateTransform attributeName="transform" type="translate" values="'+values+'"'+time+config+'/>';
+    const step=(x,attrs)=>transform("0 0;"+x+" 0",' calcMode="discrete" keyTimes="0;0.5"'+attrs);
+    const ease=' calcMode="spline" keyTimes="0;0.5;1" keySplines="0.42 0 0.72 0.44;0.28 0.56 0.58 1"';
+    const pan=transform("0 0;-540 0;-1080 0",ease);
+    const lock='<animate attributeName="pointer-events" values="none;none"'+time+'/>';
+    // The directory is always underneath. On a jump, or when returning,
+    // cancel the horizontal pan and make the change while the strip is below
+    // the viewport. No unrelated page or blank inter-page gap is exposed.
     function layer(from,to,shape){
-      const a=offset(from),b=offset(to),d=(from-to)*stride;
-      const x=b[0]-a[0],y=b[1]-a[1];
-      const values=(d+x)+" "+y+";"+(d+Math.round(x*.21))+" "+Math.round(y*.21)+";"+d+" 0";
-      before.push("<g>"+localMotion("translate",values,".36s"));
-      after.push('<path fill="transparent" d="'+shape+'"/></g>');
+      const viaMenu=from===0||to===0;
+      const d=(from-to)*stride;
+      before.push("<g>"+step(d-(viaMenu?W:0),once));
+      if(viaMenu)before.push("<g>"+transform("0 0;540 1840;1080 0",ease+once));
+      after.push('<path fill="transparent" d="'+shape+'"/>'+(viaMenu?"</g>":"")+"</g>");
     }
     for(let pass=0;pass<=returns;pass++){
       if(pass===returns){
@@ -246,7 +255,8 @@ const AlbumPages=(()=>{
       if(pass<returns)layer(m,0,back);
     }
     const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1840" width="100%" style="width:100%;height:auto;display:block;overflow:hidden;max-width:100%;cursor:pointer" aria-label="'+esc(book.title)+'">'+
-      rect(0,0,W,H,paper)+before.join("")+strip+after.reverse().join("")+turnPage(face(1),"turn")+'</svg>';
+      '<g pointer-events="none">'+face(2)+arrows+'</g><g>'+pan+lock+'<g>'+step(W,"")+
+      before.join("")+strip+after.reverse().join("")+'</g></g>'+turnPage(face(1),"turn")+'</svg>';
     return {svg,w:W,h:H,book:true,images:n,returns};
   }
   function portable(blocks,book){

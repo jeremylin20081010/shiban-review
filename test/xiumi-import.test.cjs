@@ -115,7 +115,7 @@ test("directory paths and return motion survive the writer and are checked on re
   assert.ok((await run(input)).ok);
   assert.ok((await run(input,true)).ok);
   const cell=items[0].editableSVG,saved=cell.htmlCode;
-  for(const bad of [saved.replace("M1500 1680h370","M1500 1680h0"),saved.replace("31500 0","0 0")]){
+  for(const bad of [saved.replace("M1080 1680h370","M1080 1680h0"),saved.replace("21600 0","0 0")]){
     assert.notEqual(bad,saved);
     cell.htmlCode=bad;
     assert.ok(!(await run(input,true)).ok);

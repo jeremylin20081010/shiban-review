@@ -64,6 +64,14 @@ test("directory returns reuse all originals and keep the forward-only format ava
     assert.equal(A.read({...f.book,menu:"true"}).menu,undefined);
   }
 });
+test("flattened 1080 by 1632 content sheets receive one footer and no duplicate closing",()=>{
+  const d=sample(),b=d.blocks[0].flip.book;
+  b.menu=b.sheets=true;b.closing="duplicate";
+  for(const p of d.blocks)p.h=1632;
+  assert.doesNotMatch(parts(d)[0].svg,/duplicate/);
+  d.blocks[2].h=1080;
+  assert.throws(()=>parts(d),/比例/);
+});
 test("book settings only allow built-in shapes and plain text",()=>{
   const d=sample(),b=d.blocks[0].flip.book;
   b.title='"><script>alert(1)</script>';

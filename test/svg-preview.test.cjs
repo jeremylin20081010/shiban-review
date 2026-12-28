@@ -54,6 +54,20 @@ async function preview({svg,photos}){
     await wait();
     return current();
   }
+  window.framesDuringTurn=async()=>{
+    open();await wait();await tap(500,900);await tap(250,700);
+    const [a,b]=photos.slice(3,5).map(src=>[...root.querySelectorAll("image")].find(el=>el.getAttribute("href")===src));
+    const box=root.getBoundingClientRect(),top=a.getBoundingClientRect().top;
+    const result=[];
+    const ready=tap(850,1755),start=performance.now();
+    while(performance.now()-start<650){
+      await new Promise(requestAnimationFrame);
+      const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
+      if(Math.abs(x.right-y.left)>1||Math.abs(x.top-top)>1||Math.abs(y.top-top)>1)throw Error("gap or vertical drift");
+      result.push(Math.round((box.left-x.left)/box.width*100));
+    }
+    return [await ready,result];
+  };
   window.follow=async points=>{
     const result=[];
     for(const xy of points)result.push(await tap(...xy));
@@ -82,6 +96,11 @@ test("Xiumi album works with no IDs, 23 sequential pages and repeated returns to
       t.diagnostic("Directory "+actual.join(" > "));
       assert.deepEqual(actual,[1,2,to,to+1]);
     }
+    const [page,progress]=await execute("return window.framesDuringTurn()");
+    t.diagnostic("Motion "+progress.join(" "));
+    assert.equal(page,5);
+    assert.ok(progress.filter(x=>x>0&&x<100).length>=3);
+    assert.ok(progress.every((x,i)=>i===0||x>=progress[i-1]));
     const sequence=[...await run([840,1750],5),...await run(null,8),...await run(null,7)];
     t.diagnostic("Sequential "+sequence.join(" > "));
     assert.deepEqual(sequence,Array.from({length:23},(_,i)=>i+1));
