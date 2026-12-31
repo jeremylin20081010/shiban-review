@@ -166,8 +166,17 @@ test("actual Chrome extension opens WeRead library without Windows host, tabs or
   fs.writeFileSync(manifest,JSON.stringify(conf));
   try{
     await drive(async({request,session,execute})=>{
-      await request("POST",session+"/url",{url:"chrome-extension://"+id+"/index.html"});
+      // Hosted runners can cold-start the unpacked extension while Chrome is
+      // loading its first tab. Keep the real extension and all assertions.
+      await request("POST",session+"/timeouts",{pageLoad:32000});
+      const url="chrome-extension://"+id+"/index.html";
+      try{await request("POST",session+"/url",{url})}
+      catch(e){
+        if(!/timeout|timed out receiving/i.test(e.message))throw e;
+        await request("POST",session+"/url",{url});
+      }
       assert.equal(await execute("return globalThis.chrome?.runtime?.id"),id);
+      assert.equal(await execute("return document.readyState !== 'loading' && typeof WxRead?.client === 'function'"),true);
       const initial=await request("GET",session+"/window/handles");
       const result=await execute('document.getElementById("wxOpen").click(); return [document.getElementById("wxLibrary").open, document.getElementById("wxShelf").getAttribute("aria-pressed"), typeof WxRead, typeof WxDesktop, typeof WxHistory];');
       assert.deepEqual(result,[true,"true","object","undefined","undefined"]);

@@ -21,10 +21,14 @@ async function driveHostedChrome(run,options={},headless=true){
       });
       request=async(method,route,payload)=>{
         const rs=await fetch("http://127.0.0.1:"+port+route,{method,redirect:"error",
-          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(route==="/session"?45000:20000),
+          headers:{"content-type":"application/json"},signal:AbortSignal.timeout(route==="/session"?45000:route.endsWith("/url")?40000:20000),
           body:payload===undefined?undefined:JSON.stringify(payload)});
         const result=await rs.json();
-        if(!rs.ok)throw Error("WebDriver: "+rs.status);
+        if(!rs.ok){
+          const kind=String(result.value?.error||"").replace(/[^a-z ]/gi,"").slice(0,40);
+          const reason=String(result.value?.message||"").match(/net::ERR_[A-Z_]+|timed out receiving message from renderer|tab crashed/i)?.[0]||"";
+          throw Error(["WebDriver",rs.status,kind,reason].filter(Boolean).join(" "));
+        }
         return result.value;
       };
       const created=await request("POST","/session",{capabilities:{alwaysMatch:{

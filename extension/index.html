@@ -117,6 +117,7 @@
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
       <small>北京时间，含首尾两天。仅归档有权使用的图文。请保留拾版工作台，可切到其他标签或应用。</small>
+      <div id="wxReplaceRow" hidden><label><input type="checkbox" id="wxReplace">替换本批，重新读取（请先导出需要的结果）</label></div>
       <div class="wxRow"><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>

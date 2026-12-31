@@ -16,6 +16,8 @@
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
+    $("wxReplace").disabled=!!work;
+    if(job&&(job.queue.results.length||!job.done)&&!work)$("wxReplaceRow").hidden=false;
     $("wxContinue").hidden=!!work||!job||job.done;
     $("wxLinks").disabled=!!work||offline.checked;
     $("wxSearch").textContent=local||shelf||accountMap.size?"筛选":"读取并筛选";
@@ -162,7 +164,8 @@
     },true);
   }
   function resetJob(next){
-    job=next;shown=0;originalView=false;select.replaceChildren();
+    $("wxReplaceRow").hidden=true;$("wxReplace").checked=false;
+    job=next;shown=0;originalView=!!next.reader;select.replaceChildren();
     $("wxView").hidden=true;$("wxPreview").replaceChildren();$("wxStats").textContent="";
     controls();refresh("正在准备文章…");
   }
@@ -174,7 +177,11 @@
     const links=useReader||useCache?[]:W.links($("wxLinks").value);
     if(!resume&&!picked.length&&!links.length)throw Error(useReader?"先读取书架或识别账号，再勾选要读取的公众号。":"请勾选本机账号或粘贴有效的微信原文链接。");
     const period=resume?job.queue.summary().period:W.range($("wxStart").value,$("wxEnd").value);
-    if(!resume&&job&&(job.queue.results.length||!job.done)&&!confirm("新批次会替换当前结果与未完成进度。已导出需要的内容吗？"))return;
+    if(!resume&&job&&(job.queue.results.length||!job.done)&&!$("wxReplace").checked){
+      $("wxReplaceRow").hidden=false;
+      notice("当前还有采集结果或未完成的进度。请先导出需要的内容，再勾选「替换本批」开始新批次。",true);
+      return;
+    }
     let images=false;
     if(useReader){await R.grant();images=true}
     else if(!useCache)images=await B.allowImages();
@@ -216,6 +223,7 @@
         catch{q.notes.push("本机空间或索引不可用，已读文章仍可直接导出。")}
       }
     };
+    $("wxReplace").checked=false;
     if(useReader)await R.run(job,{client,signal,update:refresh,read});
     else await W.run(job,{read,signal,wait:async()=>{},update:refresh});
     const result=W.report(job);

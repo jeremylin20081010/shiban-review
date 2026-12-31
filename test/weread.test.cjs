@@ -112,3 +112,33 @@ test("WeRead: verification, cancellation and resume preserve the pending post an
   assert.equal(pages,5);
   assert.ok(job.done);assert.deepEqual(job.queue.results.map(a=>a.title),["one","two"]);
 });
+
+test("WeRead: a pre-existing reading tab serves isolated requests without activating, navigating or closing it",async()=>{
+  const oldChrome=global.chrome,oldLocation=global.location,oldFetch=global.fetch;
+  let reads=0,queries=0;
+  try{
+    global.location={origin:R.origin};
+    global.fetch=async (url,init)=>{
+      assert.equal(new URL(url).origin,R.origin);
+      assert.equal(init.credentials,"include");
+      assert.equal(init.method,"GET");
+      reads++;
+      return Response.json({books:[{bookId:school.id,title:school.name,extra:"PRIVATE"},{bookId:"1",title:"PRIVATE"}]});
+    };
+    global.chrome={tabs:{query:async opt=>{
+      assert.deepEqual(opt,{url:"https://weread.qq.com/*"});queries++;
+      return [{id:6,url:R.origin+"/",status:"complete",active:false}];
+    }},scripting:{executeScript:async injection=>{
+      assert.deepEqual(injection.target,{tabId:6});assert.equal(injection.world,"ISOLATED");
+      assert.equal(injection.args.length,1);
+      const result=await injection.func(...injection.args);
+      assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+      return [{result}];
+    }}};
+    const client=R.client(new AbortController().signal,undefined,async()=>{});
+    assert.deepEqual(await client.shelf(),[{...school,label:"微信读书"}]);
+    global.location={origin:"https://other.invalid"};
+    await assert.rejects(client.shelf(),e=>e.pause);
+    assert.equal(queries,2);assert.equal(reads,1);
+  }finally{global.chrome=oldChrome;global.location=oldLocation;global.fetch=oldFetch}
+});

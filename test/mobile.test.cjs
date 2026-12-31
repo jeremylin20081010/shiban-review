@@ -245,6 +245,8 @@ async function fixture(makeWriter){
       $("wxOffline").click();$("wxLocal").click();await idle();
       check($("wxAccounts").textContent.includes("3 篇"),"history not persisted");
       $("wxAccounts").querySelector("input").click();$("wxStartJob").click();await idle();
+      check($("wxStatus").textContent.includes("替换本批")&&$("wxArticles").options.length===2,"previous batch lost");
+      $("wxReplace").click();$("wxStartJob").click();await idle();
       check($("wxStatus").textContent.includes("来自缓存 2")&&paths.length===0&&fetched.length===2,"offline "+$("wxStatus").textContent);
       $("wxOffline").click();
       WxBrowser.collect=realCollect;
@@ -268,7 +270,7 @@ async function fixture(makeWriter){
       $("wxKeyword").value=account;$("wxSearch").click();await idle();
       const choices=$("wxAccounts").querySelectorAll("input");
       check(choices.length===2&&choices[0].parentElement.textContent.startsWith(account+"微信读书"),"WeRead exact name first");
-      choices[0].click();
+      choices[0].click();$("wxReplace").click();
       $("wxStartJob").click();await idle();
       check(!$("wxContinue").hidden&&$("wxStatus").textContent.includes("登录过期")&&$("wxJson").disabled,"WeRead lost pause");
       $("wxContinue").click();await idle();
@@ -278,6 +280,8 @@ async function fixture(makeWriter){
     }finally{window.fetch=realFetch;window.setTimeout=originalTimer}
     check($("wxArticles").options.length===1,"collection "+$("wxStatus").textContent);
     check(!$("wxJson").disabled&&!$("wxStyle").disabled,"reference actions");
+    check($("wxStats").textContent.includes("原文静态预览"),"WeRead should open original view");
+    $("wxView").click();
     check($("wxPreview").textContent.includes("需要保留"),"reference preview");
     check($("wxSummary").textContent.includes("16 px"),"reference stats");
     $("wxImport").click();
