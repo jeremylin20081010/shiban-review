@@ -42,16 +42,11 @@ test("supplementary public search never queries an account name as history",asyn
   assert.ok(job.done);
   assert.equal(W.report(job).overview.medianBodyChars,2);
 });
-test("free catalogs accept only known channel IDs and never use supplied external targets",()=>{
-  const gh=I.directory(JSON.stringify([{Title:"北京大学图书馆",Id:"gh_library.xml",Links:"https://not-a-feed.invalid/redirect"},
-    {Title:"北京大学",Id:"wxid_10.xml"},{Title:"伪装",Id:"gh_../local.xml"}]),0);
-  assert.equal(gh.length,2);
-  assert.equal(I.match(gh,"北 京 大 学")[0].name,"北京大学");
-  assert.equal(I.feedURL(gh[0].id),"https://raw.githubusercontent.com/osnsyc/Wechat-Scholar/main/channels/gh_library.xml");
-  const id="a".repeat(40),rss=I.directory("[第二个来源](https://wechat2rss.xlab.app/feed/"+id+".xml)",1);
-  assert.equal(I.feedURL(rss[0].id),"https://wechat2rss.xlab.app/feed/"+id+".xml");
-  assert.equal(I.feedURL("rss:../bad"),"");
-  assert.throws(()=>I.directory("[伪造](https://foreign.invalid/feed/"+id+".xml)",1));
+test("local index searches saved names without third-party directory traffic",()=>{
+  assert.equal(I.update,undefined);
+  assert.equal(I.refresh,undefined);
+  assert.equal(typeof I.match,"function");
+  assert.deepEqual(I.match([{name:"北京大学医院",id:"1"},{name:"北京大学",id:"2"}],"北京大学").map(a=>a.id),["2","1"]);
 });
 test("merged windows keep older posts and omit temporary search URLs and access parameters",()=>{
   const old=[post(a+"?pass_ticket=private"),post("https://weixin.sogou.com/link?url=secret")];
@@ -79,29 +74,7 @@ test("refresh two account windows before date filtering, keep cached rows when a
   assert.match(job.queue.notes.join(""),/更新失败/);
   assert.throws(()=>job.queue.inspect({accountId:id},{accountId:other,...post(a)}),/不符/);
 });
-test("search reader uses the public byline, ignores sidebar and reports challenges",()=>{
-  const reader=new Function("WxLibrary",browser+"\nreturn readWxSearch;")(W);
-  // Chrome serializes the isolated reader without the surrounding extension scripts.
-  const read=new Function("return ("+reader.toString()+");")();
-  const url=W.searchUrl("北京大学",1);
-  const anchor={textContent:"图文",getAttribute:k=>k==="href"?a:null};
-  const publisher={textContent:account,getAttribute:()=>null};
-  const card={closest:s=>s.startsWith("li")?card:null,querySelector:s=>s.startsWith("h3")?anchor:s.includes("all-time-y2")?publisher:null};
-  const doc={body:{innerText:"图文摘要中未找到相关结果"},querySelector:()=>null,querySelectorAll:s=>s.includes(".news-list")?[card]:[]};
-  const result=read(doc,url);
-  assert.equal(result.rows[0].account,account);
-  assert.equal(result.rows[0].url,a);
-  assert.equal(result.empty,false);
-  const blank=innerText=>read({...doc,body:{innerText},querySelectorAll:()=>[]},url);
-  assert.equal(blank("请输入验证码").limited,true);
-  assert.equal(blank("未找到相关结果").empty,true);
-  assert.equal(blank("正在加载").empty,false);
-  assert.equal(read(doc,"https://weixin.sogou.com/antispider/").limited,true);
-});
 test("retain bylines without reusable URLs, sort exact names first and keep unsafe URLs out of the queue",()=>{
-  const url=W.searchUrl("北京大学",1);
-  assert.equal(new URL(url).searchParams.get("query"),"北京大学");
-  assert.equal(new URL(W.searchUrl("北京大学",2)).searchParams.get("page"),"2");
   const rows=[{account:"校园",url:a},{account:"北京大学图书馆",url:"javascript:alert(1)"},
     {account:"北京大学",url:""},{account:"北 京 大 学",url:b}];
   const people=W.publicAccounts(rows,"北京大学");
@@ -178,89 +151,19 @@ test("a manual link without a readable date stays in the failure report",async()
   assert.equal(W.report(job).errors[0].url,a);
 });
 
-test("background search closes only its own tab and preserves a foregrounded tab",async()=>{
-  const closed=[],opened=[];
-  let active=false,currentUrl="";
-  const chrome={windows:{getAll:async()=>[{id:345}]},tabs:{
-    create:async opts=>{opened.push(opts);currentUrl=opts.url;return {id:456}},
-    get:async id=>({id,active,url:currentUrl,status:"complete"}),
-    remove:async id=>{closed.push(id)}
-  }};
-  const runOn=async(id,reader,args)=>{
-    assert.equal(id,456);
-    assert.equal(reader.name,"readWxSearch");
-    return [{documentId:"one",result:{rows:[post(a),post("https://example.org/s/articleA")],more:false}}];
-  };
-  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
-  const signal=new AbortController().signal;
-  const res=await B.query("校园",1,signal);
-  assert.equal(res.rows.length,1);
-  assert.equal(opened[0].active,false);
-  assert.equal(opened[0].url,W.searchUrl("校园",1));
-  assert.equal(new URL(currentUrl).searchParams.get("query"),"校园");
-  active=true;
-  await assert.rejects(()=>B.query("校园",2,signal),e=>e.pause===true);
-  assert.deepEqual(closed,[456]);
+test("retired public search and native messaging are unreachable from the extension",()=>{
+  const dir=path.join(__dirname,"../extension");
+  const html=fs.readFileSync(path.join(dir,"index.html"),"utf8");
+  const manifest=JSON.parse(fs.readFileSync(path.join(dir,"manifest.json"),"utf8"));
+  assert.doesNotMatch(html,/wxDesktop|wxHistory|wxWeb|wechat-(desktop|history)\.js|搜狗/);
+  assert.doesNotMatch(browser,/sogou|openSearch|readOpened|readWxSearch|chrome\.tabs/);
+  assert.ok(![...manifest.permissions,...manifest.optional_permissions||[]].includes("nativeMessaging"));
+  assert.equal(W.resultLink("https://weixin.sogou.com/link?url=hidden"),"");
+  for(const name of ["wechat-panel","weread","wechat-index"]){
+    const src=fs.readFileSync(path.join(dir,name+".js"),"utf8");
+    assert.doesNotMatch(src,/windows\.update|tabs\.(create|update|remove)|window\.open|\.focus\(|connectNative|sogou|Wechat-Scholar/);
+  }
 });
-
-test("recover a slow search on the tab opened for this exact keyword without closing user tabs",async()=>{
-  let current,reads=0;
-  const removed=[];
-  const chrome={windows:{getAll:async()=>[{id:10}],update:async()=>{}},tabs:{
-    create:async({url,active})=>current={id:active?34:35,url,active,status:"loading"},
-    get:async()=>current,remove:async id=>{removed.push(id)}
-  }};
-  const runOn=async(id,reader,args)=>{
-    return [{result:++reads===1?{rows:[],empty:false}:{rows:[post(a),{...post(b),url:"",account:"仅有署名"}]}}];
-  };
-  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
-  const signal=new AbortController().signal;
-  const found=await B.query("北京大学",1,signal);
-  assert.equal(found.rows.length,1);assert.equal(found.unlinked[0].account,"仅有署名");
-  assert.equal(reads,3);
-  await B.openSearch("北京大学",1);
-  await assert.rejects(()=>B.readOpened("北京大学",1,signal),/搜文章/);
-  current.url=W.searchUrl("北京大学",1);
-  assert.equal((await B.readOpened("北京大学",1,signal)).rows.length,1);
-  current.url=W.searchUrl("其他词",1);current.status="complete";
-  await assert.rejects(()=>B.readOpened("北京大学",1,signal),/关键词/);
-  current.url="https://www.sogou.com/captcha/";
-  await assert.rejects(()=>B.readOpened("北京大学",1,signal),e=>e.pause===true);
-  assert.deepEqual(removed,[35]);
-});
-
-test("verification stops navigation and resumes on the exact same tab after a manual check",async()=>{
-  let tabs=0,current,activated,reads=0;
-  const removed=[];
-  const chrome={windows:{getAll:async()=>[{id:1}],update:async()=>{}},tabs:{
-    create:async()=>current={id:++tabs,windowId:1,url:"https://www.sogou.com/captcha/",active:false,status:"complete"},
-    get:async()=>current,update:async(id,opts)=>{assert.equal(opts.active,true);activated=id},remove:async id=>removed.push(id)
-  }};
-  const runOn=async id=>{assert.equal(id,1);reads++;return [{result:{rows:[post(a)]}}]};
-  const B=new Function("WxLibrary","chrome","sleep","runOn",browser+"\nreturn WxBrowser;")(W,chrome,async()=>{},runOn);
-  const signal=new AbortController().signal;
-  await assert.rejects(()=>B.query("北京大学",1,signal),e=>e.verify&&e.pause);
-  assert.equal(await B.openSearch("北京大学",1),"retained");
-  assert.equal(activated,1);
-  await assert.rejects(()=>B.readOpened("北京大学",1,signal),e=>e.verify&&e.pause);
-  assert.equal(reads,0);
-  current.url=W.searchUrl("北京大学",1);
-  assert.equal((await B.readOpened("北京大学",1,signal)).rows[0].url,a);
-  assert.equal(tabs,1);assert.equal(reads,1);assert.deepEqual(removed,[]);
-});
-
-test("new search endpoint, page number and optional host permission agree",async()=>{
-  const u=new URL(W.searchUrl("北京大学 & 校园",2));
-  assert.equal(u.origin+u.pathname,"https://www.sogou.com/iweixin");
-  assert.equal(u.searchParams.get("query"),"北京大学 & 校园");
-  assert.equal(u.searchParams.get("tab"),"weixin_vertical");
-  assert.equal(u.searchParams.get("page"),"2");
-  const chrome={permissions:{request:async opt=>opt.origins}};
-  const B=new Function("WxLibrary","chrome","WxIndex",browser+"\nreturn WxBrowser;")(W,chrome,I);
-  assert.deepEqual(await B.grant(false),[u.origin+"/*"]);
-  assert.deepEqual(await B.grant(true,false),I.origins);
-});
-
 test("single and multi-article collections use the same chooser and keep layout when reopened",()=>{
   const src=name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8");
   const scripts=["article","layout","components","reflow","bridge","flip","article-io","wechat-library","wechat-browser"].map(src).join("\n");

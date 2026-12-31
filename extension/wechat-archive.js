@@ -4,7 +4,7 @@
 const WxArchive=(()=>{
   const MB=1024*1024;
   const hosts=["https://*.qpic.cn/*","https://*.qlogo.cn/*"];
-  const cdn=u=>/(^|\.)(qpic\.cn|qlogo\.cn)$/.test(u.hostname)&&!u.port;
+  const cdn=u=>/(^|\.)(qpic\.cn|qlogo\.cn|xiumi\.us)$/.test(u.hostname)&&!u.port;
   function address(raw){
     if(!raw||typeof raw!=="string"||raw.length>8192)return "";
     try{
@@ -180,6 +180,8 @@ const WxArchive=(()=>{
     applyAppearance(source,appearanceData(original.appearance));
     const root=document.createElement("article");
     const shadow=host.attachShadow({mode:"closed"});
+    const localIds=new Map();
+    const localId=name=>{if(!localIds.has(name))localIds.set(name,"paint"+localIds.size);return localIds.get(name)};
     root.style.cssText="all:initial;display:block;overflow-wrap:anywhere;font:16px/1.6 sans-serif;color:#333";
     const asset=ref=>/^data:image\//i.test(ref)?ShibanArticle.imageSrc(ref):assets.get(address(ref));
     function copy(e,parent,depth){
@@ -191,6 +193,9 @@ const WxArchive=(()=>{
       const img=tag==="img"||tag==="mp-common-image";
       const el=svg?document.createElementNS(e.namespaceURI,tag):document.createElement(img?"img":tags.has(tag)?tag:"span");
       if(svg)for(const a of e.attributes){
+        if(a.name==="id"&&/^[\w.-]{1,96}$/.test(a.value))el.id=localId(a.value);
+        const paint=/^url\(#([\w.-]{1,96})\)$/.exec(a.value);
+        if(paint&&/^(fill|stroke)$/.test(a.name))el.setAttribute(a.name,"url(#"+localId(paint[1])+")");
         if(/^(?:d|viewBox|x[12]?|y[12]?|cx|cy|r[xy]?|width|height|points|opacity|stroke-width|fill|stroke|transform|offset|stop-color)$/.test(a.name)&&
           /^[a-z0-9.,%+ #()-]+$/i.test(a.value)&&!/url/i.test(a.value))el.setAttribute(a.name,a.value);
       }
@@ -198,7 +203,8 @@ const WxArchive=(()=>{
         const v=e.style.getPropertyValue(k);
         if(permitted.test(k)&&!/[\\@]|url|image|var\(|attr\(|paint\(|element\(/i.test(v))el.style.setProperty(k,v);
       }
-      const bg=e.style?.backgroundImage;
+      const lazy=e.getAttribute('data-bgsrc')||e.getAttribute('data-background-image')||e.getAttribute('data-background');
+      const bg=e.style?.backgroundImage||(lazy&&(/^url\(/i.test(lazy)?lazy:'url("'+lazy+'")'));
       if(bg){
         const m=/^url\(["']?([^"')]+)["']?\)$/.exec(bg);
         const data=m&&asset(m[1]);

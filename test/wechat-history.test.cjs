@@ -1,7 +1,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const W=require("../extension/wechat-library.js");
-const H=require("../extension/wechat-history.js");
+const H=require("../native/wechat/legacy/wechat-history.js");
 const scope="A".repeat(64),account="示例公众号";
 const card=(n,d)=>({key:String(n).repeat(64),date:"2026-01-"+d,title:"图文 "+n});
 const [recent,first,second,third,early]=[card(1,15),card(2,14),card(3,10),card(4,10),card(5,"09")];

@@ -46,24 +46,18 @@ const WxLibrary=(()=>{
     try{
       if(typeof raw!=="string"||raw.length>6000)return "";
       const u=new URL(raw);
-      if(u.protocol==="http:"&&["weixin.sogou.com","mp.weixin.qq.com"].includes(u.hostname))u.protocol="https:";
+      if(u.protocol==="http:"&&u.hostname==="mp.weixin.qq.com")u.protocol="https:";
       // A public search result may lead to a temporary WeChat URL. Only the
       // canonical URL found on the article may enter the exported collection.
       if(u.origin==="https://mp.weixin.qq.com"&&!u.username&&!u.password&&u.pathname==="/s"&&
         /^\d+$/.test(u.searchParams.get("src"))&&u.searchParams.get("signature")&&
         [...u.searchParams.keys()].every(k=>["src","timestamp","ver","signature","new","scene"].includes(k)))return u.href;
-      return u.origin==="https://weixin.sogou.com"&&!u.username&&!u.password&&u.pathname==="/link"&&
-        u.searchParams.has("url")&&u.href.length<6000?u.href:"";
+      return "";
     }catch{return ""}
   }
   function links(text){
     return [...new Set((text.match(/https?:\/\/mp\.weixin\.qq\.com\/s[^\s<>"'，。；、）】]+/gi)||[])
       .map(s=>link(s.replace(/[),.;]+$/,""))).filter(Boolean))];
-  }
-  function searchUrl(word,page){
-    const q=new URLSearchParams({tab:"weixin_vertical",query:word,s_from:"input"});
-    if(Number(page)>1)q.set("page",String(page));
-    return "https://www.sogou.com/iweixin?"+q;
   }
   function publicAccounts(rows,word=""){
     const accounts=new Map();
@@ -115,29 +109,33 @@ const WxLibrary=(()=>{
     const seen=new Set(),todo=[],results=[],errors=[],notes=[],accepted=new Set();
     let outside=0,duplicates=0;
     function add(row,account="",accountId=""){
-      const url=resultLink(row.url);
-      if(!url)return;
+      const reader=/^MP_WXS_\d+$/.test(accountId)&&row.rid?.startsWith(accountId+"_")&&/^MP_WXS_\d+_[a-zA-Z0-9_~-]+$/.test(row.rid);
+      const url=reader?link(row.url):resultLink(row.url);
+      if(!url&&!reader)return;
       const hint=day(row.date);
       if(hint&&!within(hint,period)){outside++;return}
-      const key=identity(url);
-      if(seen.has(url)||seen.has(key)){duplicates++;return}
-      seen.add(url);seen.add(key);todo.push({url,account,accountId,date:hint,title:row.title||"",...(row.fromHistory?{fromHistory:true}:{}),...(row.seed&&link(url)?{seed:true}:{})});
+      const key=reader?row.rid:identity(url);
+      if(seen.has(key)){duplicates++;return}
+      seen.add(key);
+      todo.push({url,account,accountId,date:hint,title:row.title||"",...(reader?{rid:row.rid}:{}),
+        ...(row.fromHistory?{fromHistory:true}:{}),...(row.seed&&link(url)?{seed:true}:{})});
     }
     function inspect(item,meta){
       const url=link(meta.url)||link(meta.canonical)||link(meta.shared),name=String(meta.account||"").trim().slice(0,128);
       // A signed search result may have readable content but no permanent URL.
       // Never export the signed URL. Only accept a verified article page.
-      const temporary=meta.ready===true&&resultLink(meta.url).startsWith("https://mp.weixin.qq.com/s?");
+      const fromReader=item.rid&&item.fromHistory&&item.accountId===meta.accountId&&item.rid===meta.rid;
+      const temporary=meta.ready===true&&(fromReader||resultLink(meta.url).startsWith("https://mp.weixin.qq.com/s?"));
       if(!name||(!url&&!temporary))throw Error("未识别到公开原文或公众号名称");
       if(item.accountId&&meta.accountId&&item.accountId!==meta.accountId)throw Error("正文所属公众号与所选账号不符");
-      if(!(item.accountId&&item.accountId===meta.accountId)&&item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
+      if((fromReader||!item.accountId||item.accountId!==meta.accountId)&&item.account&&normalize(name)!==normalize(item.account))throw Error("页面公众号与所选名称不符，请核对是否改名");
       if(item.fromHistory){
         if(!day(meta.date))throw Error("未能从原文确认发布日期");
-        if(!meta.title||(!item.seed&&normalize(item.title)!==normalize(meta.title)))throw Error("原文标题和微信主页不符");
+        if(!meta.title||(!item.seed&&normalize(item.title)!==normalize(meta.title)))throw Error("原文标题和目录不符");
         const expected=link(item.url);
         for(const address of [meta.url,meta.canonical,meta.shared].map(link).filter(Boolean)){
           if(expected.includes("?")&&address.includes("?")&&identity(address)!==identity(expected))
-            throw Error("原文身份与微信主页不符");
+            throw Error("原文身份与目录不符");
         }
       }
       const date=day(meta.date)||item.date;
@@ -147,7 +145,7 @@ const WxLibrary=(()=>{
       const target=link(item.url);
       if(target?.includes("?")&&url.includes("?")&&identity(target)!==identity(url))throw Error("原文链接与索引文章不符");
       if(accepted.has(identity(url))){duplicates++;return null}
-      return {url,account:name,date,...(item.accountId?{accountId:item.accountId}:{}),...(!url?{temporary:true}:{})};
+      return {url,account:name,date,...(fromReader?{provider:"微信读书"}:item.accountId?{accountId:item.accountId}:{}),...(!url?{temporary:true}:{})};
     }
     function save(value,source){
       const key=identity(source.url)||JSON.stringify([source.account,source.date,value.title,value.blocks.map(b=>b.text||b.src)]);
@@ -169,6 +167,7 @@ const WxLibrary=(()=>{
       linkedImages:articles.reduce((n,a)=>n+(a.original?.images||[]).filter(x=>!x.dataUrl).length,0)
     };
     const unfinishedAccounts=job.pages.map(a=>a.name);
+    if(job.reader)unfinishedAccounts.push(...job.reader.accounts.slice(job.reader.next).map(a=>a.name));
     if(job.timeline&&!job.done)unfinishedAccounts.push(...job.timeline.accounts.slice(job.timeline.next).map(t=>t.name||"当前微信页面"));
     return {...job.queue.summary(),history:job.history||[],archive,unfinishedAccounts,
       overview:overview(job.queue.results)};
@@ -239,6 +238,6 @@ const WxLibrary=(()=>{
     }
     if(!job.timeline)job.done=true;
   }
-  return {batch,run,overview,report,normalize,chinaDay,day,range,within,link,links,resultLink,searchUrl,publicAccounts,identity,createQueue,collection};
+  return {batch,run,overview,report,normalize,chinaDay,day,range,within,link,links,resultLink,publicAccounts,identity,createQueue,collection};
 })();
 if(typeof module!=="undefined")module.exports=WxLibrary;

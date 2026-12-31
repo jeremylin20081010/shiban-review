@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
-<title>拾版 v1.17.0 · 图文自动排版</title>
+<title>拾版 v1.18.0 · 图文自动排版</title>
 <link rel="icon" href="icon32.png"><link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="proof.css">
 </head>
@@ -97,54 +97,28 @@
     <div class="wxStack">
       <div class="wxRow"><b>1　找公众号</b><span class="fill"></span><button class="text" id="wxReopen">打开已有合集</button></div>
       <input hidden type="file" id="wxFile" accept=".json">
-      <div class="wxRow"><input id="wxKeyword" placeholder="账号名称或关键词，留空浏览目录" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">搜公众号</button></div>
-      <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><label><input id="wxWeb" type="checkbox">搜狗微信补充</label></div>
-      <p id="wxHint">免费目录来自 Wechat-Scholar 和 Wechat2RSS。优先使用微信原文及本机索引。搜狗相关选项默认关闭。</p>
-      <div class="wxRow"><button class="text" id="wxLocal">本机索引</button><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
-      <details id="wxDesktop">
-        <summary>微信后台读取 · 自动翻页与图文归档</summary>
-        <p>输入公众号名称，按回车或点「匹配公众号」。优先读取独立微信窗口已显示的同词结果，也可用完整账号名匹配索引。只匹配名称时不会翻页。</p>
-        <div class="wxRow"><button id="wxNative" class="outline">匹配公众号</button><button id="wxPing" class="text">检测连接</button><button id="wxInspect" class="text">检测搜索窗口</button><a href="https://github.com/jeremylin20081010/shiban-review/tree/main/native/wechat" target="_blank" rel="noreferrer">安装助手</a></div>
-        <label>拾版扩展 ID<input id="wxExtensionId" readonly spellcheck="false" aria-label="拾版扩展 ID"></label>
-        <p>检测连接应显示「微信直链版」。旧助手需单独更新。助手不打开微信文章，不输入文字或操作聊天。</p>
-        <p id="wxNativeStatus" role="status"></p>
-        <div id="wxHistoryPanel">
-          <label>历史来源<select id="wxHistorySource"><option value="">当前主页或已打开的推文</option></select></label>
-          <label><input id="wxAutoPages" type="checkbox" checked> 自动翻页至开始日期（仅限后台的公众号文章列表）</label>
-          <label><input id="wxCatalog" type="checkbox" checked> 用免费公开订阅补充链接</label>
-          <label><input id="wxHistorySearch" type="checkbox"> 同时用搜狗微信查找所选公众号的文章（发送账号名）</label>
-          <label><input id="wxTitleSearch" type="checkbox"> 缺链接时逐篇补查（将账号名和公开标题发送至搜狗微信）</label>
-          <p>先在微信独立窗口打开目标公众号的「文章」，保持未最小化，切回拾版。选日期后点「读取微信历史」。拾版会逐页读取微信直链，并匹配同一账号原文里的往期链接。缺少直链时可在下方补充一篇或多篇微信原文。</p>
-        </div>
-        <button id="wxPickLinks" class="text" hidden>选中本次原文链接</button>
-      </details>
-      <input hidden type="file" id="wxFeedFile" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,text/xml">
-      <p id="wxFeedback" role="status"></p>
-      <div id="wxRecovery" class="wxRow" hidden>
-        <button class="outline" id="wxOpenPage">打开搜索页</button>
-        <button class="outline" id="wxReadPage">读取此页</button>
-        <small>在搜狗微信用相同关键词搜文章，看到结果后回来点「读取此页」。</small>
+      <div class="wxRow wxSources"><button class="outline" id="wxShelf" aria-pressed="true">微信读书</button><button class="outline" id="wxLocal" aria-pressed="false">本机索引与链接</button></div>
+      <div id="wxReadSource" class="wxStack">
+        <p id="wxHint">先在这个 Chrome 中<a href="https://weread.qq.com/" target="_blank" rel="noopener noreferrer">登录微信读书网页版</a>，再读取书架。仅列出书架中的公众号，名称在本机筛选。</p>
+        <div class="wxRow"><button class="outline" id="wxReload">读取书架</button><span class="fill"></span><small id="wxCount" aria-live="polite"></small></div>
+        <details id="wxIdentifyBox"><summary>书架里没有这个号？从原文识别</summary>
+          <p>粘贴该号任一篇公开原文，识别后尝试读取微信读书中的目录。不会修改书架，未收录时可切到「本机索引与链接」。</p>
+          <div class="wxRow"><input type="url" id="wxSeed" aria-label="用于识别公众号的原文" placeholder="https://mp.weixin.qq.com/s/…" maxlength="4096"><button id="wxIdentify" class="outline">识别账号</button></div>
+        </details>
       </div>
+      <div id="wxLocalSource" class="wxStack" hidden>
+        <div class="wxRow"><label><input id="wxOffline" type="checkbox">仅用本机缓存</label><button class="text" id="wxAddFeed">导入 RSS / Atom</button><button class="text" id="wxClear">清空索引</button></div>
+        <textarea id="wxLinks" rows="3" aria-label="微信分享链接" placeholder="每行粘贴一条 mp.weixin.qq.com/s/… 公开原文链接"></textarea>
+      </div>
+      <input hidden type="file" id="wxFeedFile" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,text/xml">
+      <div class="wxRow"><input id="wxKeyword" placeholder="筛选公众号名称" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">筛选</button></div>
+      <p id="wxFeedback" role="status"></p>
       <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
-      <button class="text" id="wxMore" hidden>下一页公开搜索结果</button>
-      <details id="wxLinkBox"><summary>补充微信原文链接</summary>
-        <textarea id="wxLinks" rows="4" aria-label="微信分享链接" placeholder="粘贴一条或多条 mp.weixin.qq.com/s/… 分享链接，可与「读取微信历史」一起使用"></textarea>
-      </details>
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
-      <small>北京时间，包含首尾两天。仅按可用链接读取，来源可能有缺漏。仅采集有权使用的公开图文。</small>
-      <div class="wxRow"><button id="wxHistoryStart" class="primary" hidden>读取微信历史</button><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
+      <small>北京时间，含首尾两天。仅归档有权使用的图文。请保留拾版工作台，可切到其他标签或应用。</small>
+      <div class="wxRow"><button id="wxStartJob" class="primary">批量读取</button><button id="wxPause" class="outline" hidden>暂停</button><button id="wxContinue" class="outline" hidden>继续</button></div>
       <p id="wxStatus" role="status"></p>
-      <div id="wxFillPanel" hidden>
-        <div id="wxDirectFill">
-          <button id="wxLinkFill" class="primary">用微信原文链接补全</button>
-          <p>在上方「补充微信原文链接」粘贴该号的文章链接，也会核对正文中的往期推荐。保留进度，不操作微信窗口。</p>
-        </div>
-        <div id="wxExternalFill">
-          <button id="wxFill" class="outline">用搜狗微信补查</button>
-          <p>仅点此补查按钮时，才会在本次补查中向搜狗微信发送缺链接的公众号名和公开标题。</p>
-        </div>
-      </div>
       <details id="wxReport" hidden><summary>覆盖范围与失败原因</summary><div id="wxIssues"></div></details>
     </div>
     <div class="wxStack">
@@ -303,7 +277,7 @@
 <dialog id="proof" aria-label="图文校对">
   <div class="pfBar">
     <div class="pfTitle"><i data-icon="CheckCheck"></i>图文校对</div>
-    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.17.0</span><span class="fill"></span>
+    <span class="pfLocal"><i data-icon="HardDrive"></i>仅在本机处理 · v1.18.0</span><span class="fill"></span>
     <button id="pfDemo" class="text">试用示例</button>
     <button id="pfClear" class="text muted">清空校对</button>
     <button id="pfChange" class="outline" hidden>更换稿件</button>
@@ -363,6 +337,6 @@
 <script src="article.js"></script><script src="design.js"></script><script src="album.js"></script><script src="flip.js"></script><script src="article-io.js"></script>
 <script src="layout.js"></script><script src="components.js"></script><script src="capture-tree.js"></script><script src="reflow.js"></script><script src="files.js"></script><script src="bridge.js"></script><script src="demo.js"></script><script src="app.js"></script><script src="key-store.js"></script><script src="api.js"></script><script src="features.js"></script><script src="flip-panel.js"></script><script src="xiumi-import.js"></script><script src="connect.js"></script>
 <script src="inspect.js"></script><script src="proof-diff.js"></script><script src="proof-core.js"></script><script src="preflight.js"></script><script src="proof-ui.js"></script>
-<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-index.js"></script><script src="wechat-browser.js"></script><script src="wechat-desktop.js"></script><script src="wechat-history.js"></script><script src="wechat-panel.js"></script>
+<script src="wechat-library.js"></script><script src="wechat-archive.js"></script><script src="wechat-index.js"></script><script src="wechat-browser.js"></script><script src="weread.js"></script><script src="wechat-panel.js"></script>
 <script src="reader.js"></script><script src="versions.js"></script><script src="review.js"></script>
 </body></html>

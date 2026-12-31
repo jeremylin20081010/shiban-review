@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Get the matching Windows Chrome for Testing for the native messaging check
+      - name: Get the matching Windows Chrome for Testing for the browser extension check
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -50,11 +50,3 @@ jobs:
       - name: Verify Windows code sync in a temporary directory
         shell: powershell
         run: .\test\sync.ps1
-      - name: Package the optional Windows host
-        uses: actions/upload-artifact@v4
-        with:
-          name: Shiban-WeChat-Windows-x64
-          if-no-files-found: error
-          path: |
-            native/wechat/out/ShibanWechat.exe
-            native/wechat/out/ShibanUIA.dll

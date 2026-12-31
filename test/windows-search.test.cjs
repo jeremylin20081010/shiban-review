@@ -82,7 +82,7 @@ test("compile and test Windows search host in GitHub's disposable Windows runner
 });
 
 const W=require("../extension/wechat-library.js");
-const desktopCode=fs.readFileSync(path.join(__dirname,"../extension/wechat-desktop.js"),"utf8");
+const desktopCode=fs.readFileSync(path.join(__dirname,"../native/wechat/legacy/wechat-desktop.js"),"utf8");
 const desktop=chrome=>new Function("WxLibrary","chrome",desktopCode+"\nreturn WxDesktop;")(W,chrome);
 test("Chrome asks on demand, sends only the keyword, filters returned links and keeps the date/author check",async()=>{
   const sent=[];
@@ -150,23 +150,16 @@ test("diagnose Chrome native disconnects inside the callback without leaking raw
     await assert.rejects(D.request("",new AbortController().signal),e=>e.message.includes(code)&&!e.message.includes("PRIVATE_PATH"));
   }
 });
-test("actual Chrome extension connects only to the registered Windows helper, without opening WeChat",{
+test("actual Chrome extension opens WeRead library without Windows host, tabs or focus changes",{
   skip:process.platform!=="win32"||process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted"||!process.env.SHIBAN_TEST_CHROME,
   timeout:95000
 },async()=>{
   const drive=require("./chrome-driver.cjs"),crypto=require("node:crypto");
-  const install=id=>{
-    const p=spawnSync(path.join(cwd,"out","InstallTest.exe"),[id],{windowsHide:true,timeout:9000,encoding:"utf8"});
-    assert.equal(p.status,0,p.stderr);
-  };
   const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,"shiban-nm-"));
   const ext=path.join(root,"extension");
   fs.cpSync(path.resolve(__dirname,"../extension"),ext,{recursive:true});
   const manifest=path.join(ext,"manifest.json"),conf=JSON.parse(fs.readFileSync(manifest,"utf8"));
-  // Test an already-granted nativeMessaging permission in a disposable copy.
-  // A first-run Chrome permission prompt is not automated.
-  assert.deepEqual(conf.optional_permissions,["nativeMessaging"]);
-  conf.permissions.push(...conf.optional_permissions);delete conf.optional_permissions;
+  assert.ok(![...conf.permissions,...conf.optional_permissions||[]].includes("nativeMessaging"));
   const pub=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}).publicKey.export({type:"spki",format:"der"});
   conf.key=pub.toString("base64");
   const id=crypto.createHash("sha256").update(pub).digest("hex").slice(0,32).replace(/./g,n=>String.fromCharCode(97+parseInt(n,16)));
@@ -175,27 +168,13 @@ test("actual Chrome extension connects only to the registered Windows helper, wi
     await drive(async({request,session,execute})=>{
       await request("POST",session+"/url",{url:"chrome-extension://"+id+"/index.html"});
       assert.equal(await execute("return globalThis.chrome?.runtime?.id"),id);
-      await execute('document.getElementById("wxOpen").click();document.getElementById("wxDesktop").open=true;');
-      const ping=async()=>{
-        await execute('document.getElementById("wxPing").click()');
-        for(let i=0;i<175;i++){
-          await new Promise(r=>setTimeout(r,110));
-          const result=await execute('return document.getElementById("wxPing").disabled?null:document.getElementById("wxNativeStatus").textContent');
-          if(result!==null)return result;
-        }
-        throw Error("Chrome ping timeout");
-      };
-      assert.match(await ping(),/WX-02/);
-      install("b".repeat(32));
-      assert.match(await ping(),/WX-03/);
-      install(id);
-      assert.match(await ping(),/助手已连接/);
-      assert.match(await ping(),/助手已连接/);
-      install("remove");
-      assert.match(await ping(),/WX-02/);
+      const initial=await request("GET",session+"/window/handles");
+      const result=await execute('document.getElementById("wxOpen").click(); return [document.getElementById("wxLibrary").open, document.getElementById("wxShelf").getAttribute("aria-pressed"), typeof WxRead, typeof WxDesktop, typeof WxHistory];');
+      assert.deepEqual(result,[true,"true","object","undefined","undefined"]);
+      assert.deepEqual(await request("GET",session+"/window/handles"),initial);
     },{binary:process.env.SHIBAN_TEST_CHROME,args:["--load-extension="+ext]});
   }finally{
-    install("remove");
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:4,retryDelay:300});
   }
 });
 

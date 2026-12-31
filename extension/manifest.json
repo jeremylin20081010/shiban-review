@@ -1,14 +1,13 @@
 {
   "manifest_version": 3,
   "name": "拾版 · 秀米图文自动排版",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "minimum_chrome_version": "120",
-  "description": "抓取秀米模板，按公众号和日期批量读取公开推文，导入导出文章与合集 JSON，按要求用自己的 API 设计模板。支持自动排版、配图、校对和送审。",
+  "description": "抓取秀米模板，从微信读书按公众号和日期批量归档图文排版，导入导出文章与合集 JSON，按要求用自己的 API 设计模板。支持自动排版、配图、校对和送审。",
   "action": {"default_title": "打开拾版工作台"},
   "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
   "background": {"service_worker": "launch.js"},
   "permissions": ["scripting", "storage", "clipboardWrite"],
   "host_permissions": ["https://*.xiumi.us/*", "https://mp.weixin.qq.com/*"],
-  "optional_permissions": ["nativeMessaging"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
 }

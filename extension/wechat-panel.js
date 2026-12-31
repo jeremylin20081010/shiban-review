@@ -1,40 +1,30 @@
 "use strict";
 (()=>{
   const W=WxLibrary,B=WxBrowser,dlg=$("wxLibrary"),select=$("wxArticles"),I=WxIndex,offline=$("wxOffline");
-  let originalView=false,accountMap=new Map(),query="",next=null,work=null,job=null,shown=0;
+  const R=WxRead;
+  let originalView=false,accountMap=new Map(),work=null,job=null,shown=0,local=false,shelf=null;
+  const identified=new Map();
   const selected=()=>job?.queue.results[Number(select.value)];
   const notice=(msg,bad=false)=>{
     $("wxStatus").textContent=msg;$("wxStatus").classList.toggle("wxError",bad);
   };
-  let retry=null;
   function feedback(msg,bad=false){
     $("wxFeedback").textContent=msg;$("wxFeedback").classList.toggle("wxError",bad);
-    $("wxRecovery").hidden=!retry||!bad||offline.checked;
   }
-  const lock=["wxAutoPages","wxTitleSearch","wxHistorySearch","wxCatalog","wxHistoryStart","wxHistorySource","wxNative","wxPing","wxInspect","wxPickLinks","wxOpenPage","wxReadPage","wxReopen","wxSearch","wxLocal","wxOffline","wxWeb","wxClear","wxAddFeed","wxMore","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
+  const lock=["wxShelf","wxReload","wxSeed","wxIdentify","wxReopen","wxSearch","wxLocal","wxOffline","wxClear","wxAddFeed","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
-    $("wxContinue").hidden=!!work||!job||job.done||!!job.filling;
-    const missing=job?.timeline?.accounts.reduce((n,t)=>n+t.report.missing,0)||0;
-    $("wxFillPanel").hidden=!!work||offline.checked||!job?.timeline||
-      (!job.filling&&(!missing||job.queue.todo.length>0||job.pages.length>0));
-    $("wxDirectFill").hidden=job?.timeline?.accounts.length!==1||job?.filling===true;
-    $("wxExternalFill").hidden=job?.filling==="wechat";
-    $("wxLinkFill").textContent=job?.filling==="wechat"?"继续读取补充链接":"用微信原文链接补全";
-    $("wxFill").textContent=job?.filling?"继续补查已识别文章":"用搜狗微信补查 "+missing+" 篇";
-    $("wxNative").disabled=$("wxWeb").disabled=$("wxHistoryStart").disabled=!!work||offline.checked;
-    $("wxHistoryStart").hidden=!$("wxDesktop").open;
-    $("wxStartJob").textContent=$("wxDesktop").open?"读取已勾选项":"批量读取";
-    $("wxPickLinks").hidden=![...accountMap.values()].some(x=>x.a.rawLink);
+    $("wxContinue").hidden=!!work||!job||job.done;
+    $("wxLinks").disabled=!!work||offline.checked;
+    $("wxSearch").textContent=local||shelf||accountMap.size?"筛选":"读取并筛选";
     $("wxOverview").hidden=!job?.queue.results.length;
     if(job?.queue.results.length&&!work){
       const o=W.overview(job.queue.results);
       const sizes=o.bodyFontSizes.slice(0,4).map(x=>x.px+" px（"+x.count+" 篇）").join("、");
       $("wxSummary").textContent=o.accounts.map(a=>a.name+" "+a.count+" 篇").join(" · ")+"。每篇中位数为正文 "+o.medianBodyChars+" 字、"+o.medianImages+" 张图、"+o.medianHeadings+" 个小标题。"+(sizes?"检测到的正文字号有 "+sizes+"。":"没有足够的字号信息。");
     }
-    $("wxMore").hidden=!next;
     $("wxStyle").disabled=!!work||!selected()?.layout?.capture;
     const busy=!!work||!job;
     $("wxJson").disabled=busy||!job.queue.results.length;
@@ -44,14 +34,10 @@
   }
   function detail(){
     if(!job)return "";
-    const s=job.queue.summary(),pages=job.pages.length+(job.timeline?job.timeline.accounts.length-job.timeline.next:0);
+    const s=job.queue.summary(),pages=job.pages.length+(job.reader?job.reader.accounts.length-job.reader.next:0);
     const coverage=(job.history||[]).map(a=>a.name+" · "+a.source+" · 已索引 "+a.listed+" 篇"+(a.oldest?"（"+a.oldest+" 至 "+a.newest+"）":"")+(a.undated?"，"+a.undated+" 篇须核实日期":""));
-    for(const {report:r} of job.timeline?.accounts||[]){
-      coverage.push((r.name||"当前页")+" · "+r.status+" · "+r.pages+" 批列表"+(r.listOldest?"（"+r.listOldest+" 至 "+r.listNewest+"）":"")+" · 已识别 "+r.cards+" 篇 · 已定位 "+r.resolved+" 条链接 · 缺链接 "+r.missing+" 篇 · 不明确卡片至少 "+r.skipped+" 张");
-      if(r.cards)coverage.push("微信列表直链 "+(r.direct||0)+" 篇 · 微信关联链接已归档 "+(r.related||0)+" 篇");
-      if(r.inRange)coverage.push("范围内 "+r.inRange+" 篇 · 已归档 "+r.archived+" 篇 · 逐篇补查过 "+r.lookedUp+" 篇 · 翻页重试 "+(r.scrollRetries||0)+" 次");
-      if(r.stopReason)coverage.push(r.stopReason);
-      for(const gap of r.gaps||[])coverage.push(gap.date+" · "+gap.title+" · "+gap.reason);
+    for(const r of job.history)if(r.source==="微信读书"){
+      coverage.push(r.name+" · "+r.status+" · "+r.pages+" 页 · 范围内 "+r.inRange+" 篇 · 归档 "+r.archived+" 篇 · 失败 "+r.failed+" 篇");
     }
     const notes=coverage.concat(s.notes,s.errors.map(e=>(e.account+" "+(e.title||e.url||"文章")).trim()+" · "+e.reason));
     $("wxReport").hidden=!notes.length;$("wxIssues").textContent=notes.join("\n");
@@ -111,155 +97,103 @@
     $("wxStats").textContent=stats.join(" · ");paper.parentElement.scrollTop=0;
   }
   function resetSearch(){
-    $("wxHistorySource").replaceChildren(new Option("当前主页或已打开的推文",""));
-    $("wxNativeStatus").textContent="";
-    query="";next=retry=null;feedback("");$("wxOpenPage").textContent="打开搜索页";accountMap.clear();$("wxAccounts").replaceChildren();controls();
+    accountMap.clear();$("wxAccounts").replaceChildren();feedback("");
+  }
+  function mode(useLocal){
+    local=useLocal;resetSearch();$("wxKeyword").value="";
+    $("wxLocalSource").hidden=!local;$("wxReadSource").hidden=local;
+    $("wxShelf").setAttribute("aria-pressed",String(!local));
+    $("wxLocal").setAttribute("aria-pressed",String(local));
+  }
+  function filter(){
+    const rows=I.match([...accountMap.values()].map(x=>x.a),$("wxKeyword").value);
+    for(const {box} of accountMap.values())box.parentElement.hidden=!box.checked;
+    for(const a of rows){
+      const el=accountMap.get(a.id).box.parentElement;
+      el.hidden=false;$("wxAccounts").append(el);
+    }
+    const n=[...accountMap.values()].filter(x=>x.box.checked).length;
+    $("wxCount").textContent=accountMap.size+" 个公众号 · 已选 "+n+" 个";
+    if(!rows.length)feedback(local?"本机没有匹配记录，可直接粘贴原文链接。":!shelf&&!accountMap.size?"先读取微信读书书架，或从一篇原文识别公众号。":"未匹配到公众号。换个关键词或用「从原文识别」。");
+    else feedback("匹配 "+rows.length+" 个公众号 · 已勾选 "+n+" 个"+(n?"，筛选时保留已勾选项。":""));
   }
   function displayAccounts(list){
-    for(const entry of list){
-      let record=accountMap.get(entry.id);
-      if(!record){
-        const box=document.createElement("input"),row=document.createElement("label"),info=document.createElement("span"),sub=document.createElement("small");
-        box.type="checkbox";info.textContent=entry.name;
-        info.append(sub);row.append(box,info);$("wxAccounts").append(row);
-        record={box,sub,a:{...entry,seeds:[]}};
-        accountMap.set(entry.id,record);
-      }
-      const {a,box,sub}=record;
-      const rows=new Map([...a.seeds,...entry.seeds||[]].map(x=>[W.identity(x.url),x]));
-      a.seeds=[...rows.values()];
-      const dates=a.seeds.map(x=>W.day(x.date)).filter(Boolean).sort();
-      const range=dates.length?" · "+dates[0]+" 至 "+dates.at(-1):"";
-      sub.textContent=[entry.example,a.label||"搜狗微信",a.seeds.length?a.seeds.length+" 篇"+range:a.passive?"可勾选，读取时查找链接":a.feed&&!offline.checked?"选中后更新订阅":"暂无可读链接"].filter(Boolean).join(" · ");
-      sub.title=sub.textContent;
-      if(!a.seeds.length&&!a.passive&&(!a.feed||offline.checked))box.dataset.unavailable="true";
-      else delete box.dataset.unavailable;
+    const selectedIds=new Set([...accountMap.values()].filter(x=>x.box.checked).map(x=>x.a.id));
+    resetSearch();
+    for(const a of list){
+      if(accountMap.has(a.id))continue;
+      const box=document.createElement("input"),row=document.createElement("label"),info=document.createElement("span"),sub=document.createElement("small");
+      box.type="checkbox";box.checked=selectedIds.has(a.id);
+      info.textContent=a.name;
+      const dates=(a.seeds||[]).map(x=>W.day(x.date)).filter(Boolean).sort();
+      sub.textContent=local?"本机 "+a.seeds.length+" 篇"+(dates.length?" · "+dates[0]+" 至 "+dates.at(-1):""):
+        a.label+" · 账号尾号 "+a.id.slice(7).slice(-5);
+      box.onchange=filter;
+      info.append(sub);row.append(box,info);$("wxAccounts").append(row);
+      accountMap.set(a.id,{a,box});
     }
-    controls();
+    filter();controls();
   }
+  function renderShelf(){displayAccounts([...(shelf||[]),...identified.values()])}
   async function action(fn,searching=false){
     if(work)return;
     work=new AbortController();controls();
     try{await fn(work.signal)}
     catch(e){
       const msg=work.signal.aborted?"已暂停，已读文章仍可导出。":e.name==="TypeError"||e.name==="TimeoutError"?"网络或权限异常，请稍后再试。":e.message;
-      if(searching)$("wxOpenPage").textContent=e.verify?"查看验证页":"打开搜索页";
-      if(searching)feedback(work.signal.aborted?"已停止搜索。":msg,true);
+      if(searching)feedback(work.signal.aborted?"已停止读取。":msg,true);
       else refresh(msg,true);
     }finally{work=null;controls()}
   }
-  function search(more=false,mode="auto"){
+  function loadShelf(){
     action(async signal=>{
-      const word=$("wxKeyword").value.trim();
-      if(more&&(!next||word!==query))throw Error("关键词已变化，请重新搜索。");
-      const local=mode==="local"||offline.checked;
-      const web=!local&&!!word&&$("wxWeb").checked;
-      const resume=mode==="open"||mode==="read";
-      const cursor=resume&&retry?.word===word?retry.cursor:more?next:1;
-      if(!more&&!resume)resetSearch();
-      query=word;
-      const messages=[];
-      feedback(local?"正在查询本机索引…":"正在查询免费目录与本机索引…");
-      const allowed=local?false:await B.grant(!resume&&!more,web).catch(()=>false);
-      signal.throwIfAborted();
-      if(!more&&!resume){
-        if(allowed){
-          const missed=await I.update(signal);
-          if(missed.length)messages.push(missed.join("、")+" 暂时不可用，沿用本机目录。");
-        }else if(!local)messages.push("未获网络权限，仅显示本机记录。");
-      }
-      const accounts=await I.all();
-      signal.throwIfAborted();
-      if(!more&&!resume){
-        const list=mode==="local"?accounts.filter(x=>x.seeds.length):accounts;
-        displayAccounts(I.match(list,word));
-      }
-      if(web&&allowed){
-        retry={word,cursor};
-        if(mode==="open"){
-          const existing=await B.openSearch(word,cursor);
-          feedback(existing==="retained"?"请在原搜索页完成验证后点「读取此页」。":"请在搜狗微信用相同关键词搜文章，看到结果后点「读取此页」。",true);
-          return;
-        }
-        feedback("目录命中 "+accountMap.size+" 个账号，正在补充公开搜索结果…");
-        let data;
-        try{data=await (mode==="read"?B.readOpened:B.query)(word,cursor,signal)}
-        catch(e){
-          signal.throwIfAborted();
-          $("wxOpenPage").textContent=e.verify?"查看验证页":"打开搜索页";
-          feedback([...messages,"目录命中 "+accountMap.size+" 个账号。搜狗补充失败，仍可使用已有记录。",e.message].join(" "),true);return;
-        }
-        signal.throwIfAborted();
-        const cards=W.publicAccounts([...data.rows,...(data.unlinked||[])],word).map(a=>({...a,id:"search:"+a.id,label:"搜狗微信"}));
-        const publicRows=cards.filter(a=>a.seeds.some(x=>W.link(x.url)));
-        if(publicRows.length)await I.save(publicRows);
-        const known=new Map(accounts.map(a=>[a.id,a]));
-        for(const a of cards)if(known.has(a.id))a.seeds.push(...known.get(a.id).seeds);
-        displayAccounts(cards);
-        next=data.more?cursor+1:null;retry=null;
-        messages.push("搜狗本页 "+data.rows.length+" 条文章链接。");
-      }
-      feedback([...messages,accountMap.size?"共 "+accountMap.size+" 个候选，请按来源勾选。":"当前来源没有匹配项。可导入订阅或补充微信原文链接。"].join(" "),!accountMap.size);
+      await R.grant();signal.throwIfAborted();
+      feedback("正在读取微信读书公众号…");
+      const books=await R.client(signal).shelf();signal.throwIfAborted();
+      shelf=books;renderShelf();
+      $("wxReload").textContent="刷新书架";
     },true);
   }
-  async function start(signal,resume,history=false,fill=false){
-    if(history&&offline.checked)throw Error("请关闭仅用本机缓存后读取微信历史。");
-    const picked=[...accountMap.values()].filter(x=>x.box.checked);
-    const names=picked.filter(x=>x.a.passive).map(x=>x.a.name);
-    const accounts=picked.filter(x=>!x.a.rawLink&&!x.a.passive).map(x=>({...x.a,feed:x.a.feed&&!offline.checked}));
-    const manual=W.links($("wxLinks").value);
-    for(const item of picked)if(item.a.rawLink)manual.push(item.a.seeds[0].url);
-    if(!resume&&!history&&!(accounts.length||manual.length||names.length))throw Error("请勾选公众号，或粘贴有效的微信文章链接。");
-    if(!resume&&!history&&$("wxLinks").value.trim()&&!manual.length)throw Error("未识别到有效微信原文链接。");
-    const batch=resume?job:W.batch(W.range($("wxStart").value,$("wxEnd").value),history?[]:accounts,history?[]:manual);
-    if(!resume&&job&&(job.queue.results.length||!job.done)&&!confirm("开始新批次将替换当前结果和进度。继续吗？"))return;
-    if(resume&&batch.offline!==offline.checked)throw Error("请恢复原批次的缓存选项，或新建批次。");
-    if(!resume&&(history||names.length)){
-      const selected=history?[$("wxHistorySource").value]:names;
-      WxHistory.create(batch,selected,$("wxCatalog").checked);
-      // Public links explicitly provided by the author or returned from the
-      // matching WeChat search. No clipboard or other browser tabs are read.
-      batch.timeline.seeds=history?manual:[];
-      batch.timeline.publicHints=[...accountMap.values()].filter(x=>x.a.rawLink)
-        .map(x=>({title:x.a.name,url:x.a.seeds[0]?.url}));
-    }
-    if(batch.timeline&&!fill){
-      batch.timeline.auto=$("wxAutoPages").checked;
-      batch.timeline.titles=$("wxTitleSearch").checked;
-      batch.timeline.web=$("wxHistorySearch").checked;
-      batch.timeline.catalog=$("wxCatalog").checked;
-    }
-    let images=false,lookup=null,online=false;
-    if(fill){
-      if(!batch.timeline||offline.checked)throw Error("请关闭仅用本机缓存后再补查。");
-      if(fill==="wechat"){
-        if(!W.links($("wxLinks").value).length&&batch.filling!=="wechat"){
-          $("wxLinkBox").open=true;
-          throw Error("请在「补充微信原文链接」中粘贴本公众号的公开图文链接，再点「用微信原文链接补全」。");
-        }
-        images=await B.allowImages().catch(()=>false);
-      }else{
-        if(!await B.grant(false,true))throw Error("未授权搜狗微信。原列表和已读文章仍保留。");
-        lookup=B.query;
-        images=!!(await globalThis.chrome?.permissions?.contains?.({origins:WxArchive.hosts}));
-      }
-    }else{
-      images=batch.timeline?await WxDesktop.authorizeHistory(batch.timeline.catalog,batch.timeline.web||batch.timeline.titles):!offline.checked&&await B.allowImages().catch(()=>false);
-      lookup=(batch.timeline?.web||batch.timeline?.titles)&&await globalThis.chrome?.permissions?.contains?.({origins:["https://www.sogou.com/*"]})?B.query:null;
-      online=!!(batch.timeline?.catalog&&await globalThis.chrome?.permissions?.contains?.({origins:I.origins}));
-    }
+  function search(){if(!local&&!shelf&&!accountMap.size)loadShelf();else filter()}
+  function localList(){
+    action(async signal=>{
+      const list=await I.all();signal.throwIfAborted();
+      displayAccounts(list.filter(a=>a.seeds?.length));
+    },true);
+  }
+  function resetJob(next){
+    job=next;shown=0;originalView=false;select.replaceChildren();
+    $("wxView").hidden=true;$("wxPreview").replaceChildren();$("wxStats").textContent="";
+    controls();refresh("正在准备文章…");
+  }
+  async function start(signal,resume){
+    if(resume&&local&&offline.checked&&!job.offline)throw Error("本批任务需要联网，已保持暂停。请先取消「仅用本机缓存」或返回微信读书。");
+    const useReader=resume?!!job.reader:!local;
+    const useCache=resume?!!job.offline:local&&offline.checked;
+    const picked=[...accountMap.values()].filter(x=>x.box.checked).map(x=>x.a);
+    const links=useReader||useCache?[]:W.links($("wxLinks").value);
+    if(!resume&&!picked.length&&!links.length)throw Error(useReader?"先读取书架或识别账号，再勾选要读取的公众号。":"请勾选本机账号或粘贴有效的微信原文链接。");
+    const period=resume?job.queue.summary().period:W.range($("wxStart").value,$("wxEnd").value);
+    if(!resume&&job&&(job.queue.results.length||!job.done)&&!confirm("新批次会替换当前结果与未完成进度。已导出需要的内容吗？"))return;
+    let images=false;
+    if(useReader){await R.grant();images=true}
+    else if(!useCache)images=await B.allowImages();
     signal.throwIfAborted();
     if(!resume){
-      job=batch;job.reused=0;job.offline=offline.checked;
-      shown=0;$("wxView").hidden=true;select.replaceChildren();$("wxPreview").replaceChildren();$("wxStats").textContent="";
+      const next=useReader?R.start(period,picked):W.batch(period,picked.map(a=>({...a,feed:false,label:"本机索引"})),links);
+      next.offline=useCache;next.reused=0;resetJob(next);
     }
-    const page=async(a,abort)=>{
-      const result=await I.refresh(a,abort);
-      const row=accountMap.get(a.id);
-      if(row)displayAccounts([{...row.a,seeds:result.rows}]);
-      return result;
-    };
+    const client=useReader?R.client(signal):null;
     const read=async(item,q,abort)=>{
+      if(item.rid){
+        const before=q.results.length;
+        await B.collect(item,q,abort,true,client);
+        if(q.results.length>before&&q.results.at(-1).source.url){
+          try{await I.remember(q.results.at(-1),item.accountId)}
+          catch{q.notes.push("本机空间或索引不可用，已读文章仍可直接导出。")}
+        }
+        return;
+      }
       const saved=await I.cached(item);
       abort.throwIfAborted();
       if(saved&&(job.offline||!images||saved.original.images.every(x=>x.dataUrl))){
@@ -282,90 +216,26 @@
         catch{q.notes.push("本机空间或索引不可用，已读文章仍可直接导出。")}
       }
     };
-    controls();refresh("正在整理索引…");
-    const drain=()=>W.run(job,{page,read,signal,wait:async()=>{},update:refresh});
-    if(job.timeline){
-      if(fill)await WxHistory.fill(job,{W,I,signal,update:refresh,drain,lookup,wechatOnly:fill==="wechat",seeds:W.links($("wxLinks").value)});
-      else await WxHistory.run(job,{W,I,signal,call:WxDesktop.history,update:refresh,drain,online,lookup});
-      const reports=job.timeline.accounts.map(t=>t.report);
-      const gaps=reports.reduce((n,r)=>n+r.gaps.length,0);
-      const stopped=reports.find(r=>r.stopReason);
-      const partial=reports.some(r=>r.skipped||!["已翻过开始日","已看到列表末尾"].includes(r.coverage))||gaps||job.queue.errors.length;
-      const missing=reports.reduce((n,r)=>n+r.missing,0);
-      const inRange=reports.reduce((n,r)=>n+(r.inRange||0),0);
-      const queried=reports.reduce((n,r)=>n+(r.lookedUp||0),0);
-      const wechat=reports.reduce((n,r)=>n+(r.direct||0)+(r.related||0),0);
-      const summary=[
-        fill?"本轮补查结束。":"",
-        stopped?"翻页已暂停。"+stopped.stopReason:reports.map(r=>r.name+" · "+r.coverage).join("，"),
-        inRange?"范围内已识别 "+inRange+" 篇，"+missing+" 篇缺少原文链接。":"",
-        wechat?"从微信列表及关联文章定位 "+wechat+" 篇。":"",
-        missing?(queried?"已逐篇补查 "+queried+" 篇，详情见覆盖报告。":"可点下方按钮直接补查，无需重试翻页。"):"",
-        gaps>missing?(gaps-missing)+" 篇读取失败或排版、图片不完整。":"",
-        job.queue.results.length?"可下载已读合集 JSON 或导入拾版。":missing?"":"尚未读到范围内的原文，请查看覆盖报告。"
-      ];
-      refresh(summary.filter(Boolean).join("\n"),!!(stopped||partial||!job.queue.results.length));
-      return;
-    }
-    await drain();
-    refresh(job.queue.results.length?"已处理索引中的可用文章，覆盖情况见报告。":"此范围没有成功读取的原文。请核对来源覆盖日期和失败原因。",!job.queue.results.length);
+    if(useReader)await R.run(job,{client,signal,update:refresh,read});
+    else await W.run(job,{read,signal,wait:async()=>{},update:refresh});
+    const result=W.report(job);
+    const partial=result.errors.length||result.archive.linkedImages||result.archive.templates<result.success;
+    refresh(!result.success?"未归档到范围内的图文，请核对目录和日期。":partial?"本批已结束，部分正文、模板或图片未归档，请查看覆盖报告。":"本批已结束，可预览或导出。",!!partial||!result.success);
   }
-  function desktop(searching){
-    action(async signal=>{
-      const status=$("wxNativeStatus");
-      const key=$("wxKeyword").value.trim();
-      if(searching)resetSearch();
-      status.classList.remove("wxError");
-      status.textContent=searching?"正在检查独立搜索窗口…":"正在检测本机助手…";
-      try{
-        if(searching&&(!key||offline.checked))throw Error("请关闭仅用本机缓存并填写关键词。");
-        let data,byName=false;
-        try{data=await WxDesktop.request(searching?key:"",signal)}
-        catch(e){
-          if(!searching||signal.aborted||!["no_results_page","empty","history_page_missing","closed","identity","field","document","document_hidden","busy"].includes(e.code))throw e;
-          const local=await I.all().catch(()=>[]);
-          const matches=I.match(local,key);
-          data={names:[...new Set([key,...matches.map(a=>a.name)])].slice(0,40),links:[]};byName=true;
-        }
-        signal.throwIfAborted();
-        if(!searching){
-          status.textContent=data?.direct?"助手已连接 · 微信直链版（支持停滞重试）。":data?.recovery?"助手已连接 · 后台翻页版（支持停滞重试）。":data?.paging?"助手已连接 · 旧版翻页助手。请更新 Windows 助手以修复 WX-53。":"助手已连接 · 请单独更新 Windows 助手以启用后台翻页。";
-          return;
-        }
-        let library=[],cacheNote="";
-        if(data.names.length){
-          try{library=await I.all()}
-          catch{cacheNote=" 本机索引暂不可用，仍可选择本次返回的原文。"}
-        }
-        signal.throwIfAborted();
-        const source=$("wxHistorySource");
-        for(const name of data.names)source.add(new Option((byName?"按名称 · ":"搜索结果 · ")+name,name));
-        if(data.names.length===1)source.value=data.names[0];
-        const candidates=WxDesktop.candidates(data,library);
-        if(byName)for(const item of candidates)item.label="按名称查找";
-        displayAccounts(candidates);
-        status.textContent=(byName?"没有同词结果页。可勾选完整名称，读取时匹配同名订阅。":
-          "已读到 "+data.names.length+" 个账号候选、"+data.links.length+" 条公开链接。请勾选后按日期读取。")+cacheNote;
-      }catch(e){
-        status.classList.add("wxError");
-        status.textContent=signal.aborted?"已取消。":e.message;
-      }
-    });
-  }
-  on("wxNative",()=>desktop(true));
-  on("wxPing",()=>desktop(false));
-  on("wxInspect",()=>action(async signal=>{
-    const status=$("wxNativeStatus");
-    status.classList.remove("wxError");
-    status.textContent="正在只读检查独立搜一搜窗口…";
-    try{status.textContent=await WxDesktop.inspect(signal)}
-    catch(e){
-      status.classList.add("wxError");
-      status.textContent=signal.aborted?"已取消。":e.message;
-    }
-  }));
-  on("wxPickLinks",()=>{for(const {box,a} of accountMap.values())if(a.rawLink)box.checked=true});
-  on("wxLocal",()=>{$("wxKeyword").value="";search(false,"local")});
+  on("wxShelf",()=>{mode(false);renderShelf()});
+  on("wxLocal",()=>{mode(true);localList()});
+  on("wxReload",loadShelf);
+  on("wxSearch",search);
+  $("wxKeyword").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();search()}};
+  $("wxKeyword").oninput=()=>{if(local||shelf||accountMap.size)filter()};
+  $("wxOffline").onchange=controls;
+  on("wxIdentify",()=>action(async signal=>{
+    feedback("正在核对微信原文中的公众号…");
+    const a=await B.identify($("wxSeed").value,signal);signal.throwIfAborted();
+    identified.set(a.id,a);$("wxSeed").value="";$("wxKeyword").value="";
+    renderShelf();accountMap.get(a.id).box.checked=true;filter();
+    feedback("已勾选「"+a.name+"」。可用日期和文章以微信读书返回的目录为准。");
+  },true));
   on("wxAddFeed",()=>$("wxFeedFile").click());
   $("wxFeedFile").onchange=()=>{
     const file=$("wxFeedFile").files[0];$("wxFeedFile").value="";if(!file)return;
@@ -374,7 +244,7 @@
       const account=I.fileAccount(await file.text());
       signal.throwIfAborted();await I.save([account]);
       resetSearch();$("wxKeyword").value=account.name;
-      displayAccounts(I.match(await I.all(),account.name));
+      displayAccounts((await I.all()).filter(x=>x.seeds?.length));
       feedback("新增或更新 "+account.seeds.length+" 条微信原文索引，跳过 "+account.invalid+" 条无效链接。");
     },true);
   };
@@ -390,34 +260,17 @@
       if(job&&(job.queue.results.length||!job.done)&&!confirm("打开合集会替换本批结果，继续吗？"))return;
       const raw=await file.text();signal.throwIfAborted();
       const loaded=B.reopen(raw);
-      job=loaded;select.replaceChildren();shown=0;refresh("已载入本机合集，当前稿保持不变。");
+      resetJob(loaded);refresh("已载入本机合集，当前稿保持不变。");
     });
   };
   on("wxOpen",()=>{
     if(!$("wxEnd").value){
       $("wxEnd").value=W.chinaDay();$("wxStart").value=W.chinaDay(Date.now()-29*86400000);
     }
-    $("wxExtensionId").value=globalThis.chrome?.runtime?.id||"请从完整 Chrome 插件打开";
-    show("wxLibrary");controls();$("wxKeyword").focus();
+    show("wxLibrary");controls();
   });
-  offline.onchange=resetSearch;
-  $("wxWeb").onchange=resetSearch;
-  $("wxKeyword").onkeydown=e=>{
-    if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
-    e.preventDefault();
-    if(e.repeat||work)return;
-    if($("wxDesktop").open&&!offline.checked)desktop(true);
-    else search(false);
-  };
-  on("wxOpenPage",()=>search(false,"open"));
-  on("wxReadPage",()=>search(false,"read"));
-  on("wxSearch",()=>search(false));on("wxMore",()=>search(true));
-  $("wxDesktop").addEventListener("toggle",controls);
-  on("wxHistoryStart",()=>action(signal=>start(signal,false,true)));
   on("wxStartJob",()=>action(signal=>start(signal,false)));
   on("wxContinue",()=>action(signal=>start(signal,true)));
-  on("wxLinkFill",()=>action(signal=>start(signal,true,false,"wechat")));
-  on("wxFill",()=>action(signal=>start(signal,true,false,true)));
   on("wxPause",()=>work?.abort());
   dlg.addEventListener("close",()=>work?.abort());
   on("wxView",()=>{originalView=!originalView;preview()});

@@ -1,108 +1,5 @@
 "use strict";
-// These two readers execute on the selected public sites in an isolated world.
-function readWxSearch(root=document,href=location.href){
-  const url=new URL(href);
-  if(url.origin!=="https://www.sogou.com"||!/^\/iweixin\/?$/.test(url.pathname)||
-    !url.searchParams.has("query"))return {limited:true};
-  const clean=s=>String(s||"").replace(/[\u200b\ufeff]/g,"").replace(/\s+/g," ").trim();
-  const text=el=>clean(el?.textContent);
-  const rows=[],cards=new Set();
-  // The current search page streams article cards. Identify each field
-  // inside its card, even when the page also contains sidebar recommendations.
-  const logged=(el,field)=>(el.getAttribute("data-log")||"").match(/"linkid"\s*:\s*"([^"]+)"/)?.[1]===field;
-  const looksLikeDate=s=>/^(?:\d{4}[-年./]\d{1,2}[-月./]\d{1,2}|今天|昨天|前天|刚刚|\d+\s*(?:天|小时|分钟|秒|个月|周)前)/.test(s);
-  // Keep all plausible link fields from this result. An empty or script-only
-  // href must not mask a working data-url. W.resultLink is the final allowlist.
-  const addresses=(...nodes)=>{
-    const urls=new Set();
-    for(const node of nodes){
-      if(!node)continue;
-      for(const attr of ["href","data-url","data-href"]){
-        const raw=node.getAttribute(attr);
-        if(!raw||raw.length>6000)continue;
-        try{
-          const u=new URL(raw,href);
-          if(["http:","https:"].includes(u.protocol)&&!u.username&&!u.password&&!u.port&&
-            (u.hostname==="mp.weixin.qq.com"||u.hostname==="weixin.sogou.com"&&u.pathname==="/link"))urls.add(u.href);
-        }catch{}
-      }
-    }
-    return [...urls];
-  };
-  for(const item of root.querySelectorAll("article.result-card,ol.results li.result-card-wrap,li.js-result-card-data.result-card-wrap,article:has(a[data-log])")){
-    if(item.closest("aside,nav,header,footer,[aria-hidden=true],.sidebar,.right-box"))continue;
-    const card=item.querySelector("article.result-card")||item;
-    const anchors=[...card.querySelectorAll("a[data-log]")];
-    const title=anchors.find(el=>logged(el,"title"))||
-      card.querySelector('h2 a,h3 a,a:has(h2),a:has(h3),a[href*="mp.weixin.qq.com/s"]');
-    if(!title||cards.has(title)||!text(title))continue;
-    cards.add(title);
-    const meta=anchors.find(el=>logged(el,"metainfo"))||card.querySelector('[class*="meta"]');
-    let parts=[...(meta||card).querySelectorAll("span.text-yb-caption")];
-    if(!parts.length&&meta)parts=[...meta.querySelectorAll("span")].filter(el=>!el.querySelector("span"));
-    const labels=parts.map(text).filter(Boolean);
-    const account=(text(card.querySelector(".account-name,.source-name"))||
-      labels.find(v=>!looksLikeDate(v)&&v.length<=128&&!/^(?:微信公众平台|广告|·|来源[:：]?)$/.test(v))||"")
-      .replace(/^(?:来源|公众号|微信号)\s*[：:]\s*/,"").trim();
-    if(!account||account.length>128)continue;
-    const urls=addresses(title,anchors.find(el=>logged(el,"summary")),card.querySelector(".img-box a"));
-    const when=card.querySelector("time");
-    rows.push({account,title:text(title).slice(0,512),url:urls[0]||"",urls,
-      date:when?.getAttribute("datetime")||labels.find(looksLikeDate)||text(when)});
-    if(rows.length>=100)break;
-  }
-  // Each byline must belong to a result. The header has a misleading
-  // .all-time-y2 element too. Never scan the whole page for account names.
-  for(const item of root.querySelectorAll('.news-list li,.news-list2 li,[id^="sogou_vr_11002601_box_"],.news-box .txt-box,a[uigs^="article_title_"],a[id^="sogou_vr_11002601_title_"]')){
-    if(item.closest("aside,nav,header,footer,[hidden],[aria-hidden=true],.sidebar,.right-box"))continue;
-    const card=item.closest('li,[id^="sogou_vr_11002601_box_"]')||item.closest(".txt-box")||item;
-    const a=card.querySelector('h3 a,a[uigs^="article_title_"],a[id^="sogou_vr_11002601_title_"],a.title');
-    if(!a||cards.has(a)||!text(a))continue;
-    cards.add(a);
-    const info=card.querySelector(".s-p,.source-info,.article-info");
-    const by=card.querySelector(".s-p .all-time-y2,.txt-box .all-time-y2,span.all-time-y2,.s-p .account,.s-p [id*='account'],.account-name,a.account,.source-info .source,.s-p .name,[data-account-name]");
-    let account=clean(by?.getAttribute("data-account-name"))||text(by);
-    if(!account&&info){
-      const copy=info.cloneNode(true);
-      for(const extra of copy.querySelectorAll(".s2,.time,.date,time,script,style,button,[hidden]"))extra.remove();
-      account=text(copy);
-    }
-    account=account.replace(/^(?:来源|公众号|微信号)\s*[：:]\s*/,"").trim();
-    if(!account||account.length>128||/^(?:以下内容来自微信公众平台|广告|微信公众平台|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)$/.test(account))continue;
-    const when=card.querySelector(".s-p time,.s-p .s2,.s-p .time,.article-info time,.source-info time");
-    const date=when?.getAttribute("datetime")||text(when).match(/timeConvert\(\s*["'](\d{10,13})["']/)?.[1]||text(when).slice(0,60);
-    // Resolve relative URLs against the search page, never the extension's URL.
-    const urls=addresses(a,card.querySelector(".img-box a"));
-    rows.push({account,title:text(a).slice(0,512),url:urls[0]||"",urls,date});
-    if(rows.length>=100)break;
-  }
-  const more=!!root.querySelector('a#sogou_next[href],a.np[href][id*="next"],a[rel="next"],a[uigs="page_next"],a[aria-label="下一页"],button[aria-label="下一页"]:not([disabled])')||
-    [...root.querySelectorAll('a[href*="page="],button:not([disabled]),a[data-log]')].some(el=>
-      /^下一页/.test(text(el))||logged(el,"next")||logged(el,"nextpage"));
-  const body=root.body||root;
-  const message=clean(body.innerText||body.textContent).slice(0,1800);
-  const limited=!rows.length&&(/验证码|访问过于频繁|异常访问|请输入验证|安全验证|访问受限|访问异常/.test(message)||
-    !!root.querySelector('form[action*="antispider"],input[name="seccode"],#seccodeImage'));
-  const noResults=/没有找到|未找到|没有相关|暂无相关|找不到与|没有检索到/;
-  const empty=!limited&&!cards.size&&(
-    noResults.test(text(root.querySelector(".no-result,.no-results,.no-scope,.noresult,.results-null,.result-none")))||
-    /(?:没有找到|未找到|找不到与|没有检索到).{0,100}(?:相关|结果|文章)|暂无相关(?:内容|文章|结果)/.test(message));
-  return {rows,more,empty,limited,cards:cards.size};
-}
-function readWxHeader(){
-  const read=selector=>document.querySelector(selector)?.textContent.trim()||"";
-  const account=read("#js_name")||read(".rich_media_meta_nickname");
-  const date=read("#publish_time")||document.querySelector('meta[property="article:published_time"]')?.content||"";
-  const title=read("#activity-name")||read(".rich_media_title");
-  const content=document.querySelector("#js_content");
-  const ready=!!account&&!!content&&(!!content.innerText.trim()||!!content.querySelector("img"));
-  const canonical=document.querySelector('link[rel="canonical"]')?.href||"";
-  const shared=document.querySelector('meta[property="og:url"]')?.content||"";
-  return {account,date,title,ready,url:location.href,canonical,shared,
-    limited:!ready&&/环境异常|验证后|访问过于频繁|操作频繁|安全验证/.test(document.body.innerText.slice(0,700))};
-}
-// Runs in the isolated article frame. Keep class-based typography and
-// decoration separate from the original markup and from editor templates.
+// Explicit import from a user-selected page is independent of batch reading.
 function readWxBody(){
       if(location.hostname!=="mp.weixin.qq.com")return "";
       const body=document.getElementById("js_content");
@@ -152,11 +49,7 @@ function readWxBody(){
 }
 const WxBrowser=(()=>{
   const W=WxLibrary;
-  const limited=()=>Object.assign(Error("页面需要验证或访问受限，已暂停。请在浏览器正常打开来源页核对后再继续。"),{pause:true});
-  async function grant(directory=false,search=true){
-    const origins=[...(directory?WxIndex.origins:[]),...(search?["https://www.sogou.com/*"]:[])];
-    return chrome.permissions.request({origins});
-  }
+  const limited=()=>WxRead.pause("原文要求验证或访问受限，已暂停，请在浏览器自行核对后继续。");
   async function allowImages(){
     return typeof chrome!=="undefined"&&chrome.permissions?.request?chrome.permissions.request({origins:WxArchive.hosts}):false;
   }
@@ -171,168 +64,6 @@ const WxBrowser=(()=>{
     const [frame]=await runOn(tabId,readWxBody,[],scope);
     const data=frame?.result;
     return WxArchive.capture(data?.html||"",signal,allowed,data?.appearance);
-  }
-  // One temporary tab per page. Never reuse or close an existing user tab.
-  function articlePage(u){
-    return u.origin==="https://mp.weixin.qq.com"&&!u.username&&!u.password&&
-      (u.pathname==="/s"||!!W.link(u.href));
-  }
-  function searchPage(u){
-    return u.origin==="https://www.sogou.com"&&/^\/iweixin\/?$/.test(u.pathname)&&u.searchParams.has("query");
-  }
-  const verificationPage=u=>u.origin==="https://www.sogou.com"&&/^\/(?:captcha|antispider|verify)(?:\/|$)/i.test(u.pathname);
-  const verifySearch=()=>Object.assign(Error("搜狗要求验证，搜索页已保留。请完成验证，看到结果后点「读取此页」。批量任务请点「继续」。"),{pause:true,keep:true,verify:true});
-  function searchResults(data){
-    const rows=[],unlinked=[];
-    for(const row of data.rows||[]){
-      if(!row.account)continue;
-      const fields=[row.url,...(row.urls||[])];
-      const url=fields.map(W.link).find(Boolean)||fields.map(W.resultLink).find(Boolean);
-      const clean={account:row.account,title:row.title,date:row.date,url:url||""};
-      (url?rows:unlinked).push(clean);
-    }
-    return {rows,unlinked,more:!!data.more,cards:data.cards??rows.length+unlinked.length};
-  }
-  async function readList(tabId,url,signal,manual=false){
-    const expected=new URL(url).searchParams;
-    let last,stable=0,observed=false;
-    for(let i=0;i<(manual?6:32);i++){
-      signal.throwIfAborted();
-      if(i||!manual)await sleep(400);
-      signal.throwIfAborted();
-      let tab;
-      try{tab=await chrome.tabs.get(tabId)}catch{throw Error("搜索页已关闭，请重新打开。")}
-      if(!manual&&tab.active)throw Object.assign(Error("搜索页已切到前台，已保留。请在结果显示后点「读取此页」。"),{pause:true,keep:true});
-      if(!tab.url||tab.url==="about:blank"){
-        if(manual&&tab.status==="complete")throw Error("请在搜狗微信用相同关键词搜文章，等结果显示后再读取。");
-        continue;
-      }
-      const u=new URL(tab.url);
-      if(manual&&u.href==="https://weixin.sogou.com/")throw Error("请在搜狗微信用相同关键词搜文章，等结果显示后再读取。");
-      if(!searchPage(u)){
-        if(verificationPage(u))throw verifySearch();
-        if(tab.status==="loading")continue;
-        throw Error("当前页面不是搜狗微信的搜索结果，请重新打开搜索页。");
-      }
-      if(u.searchParams.get("query")!==expected.get("query")||
-        (u.searchParams.get("page")||"1")!==(expected.get("page")||"1")){
-        if(tab.status==="loading")continue;
-        throw Error("搜索页的关键词或页码已改变，请重新搜索。");
-      }
-      let frame;
-      try{[frame]=await runOn(tab.id,readWxSearch)}
-      catch{
-        if(tab.status==="loading")continue;
-        throw Error("无法读取搜索页，请确认已允许拾版访问搜狗微信。");
-      }
-      const data=frame?.result;
-      if(!data)continue;
-      observed=true;
-      if(data.limited)throw verifySearch();
-      if(data.rows?.length){
-        // Results can appear before slow images finish. Never wait on those images.
-        if(tab.status==="complete"||last?.rows?.length===data.rows.length)return searchResults(data);
-      }
-      if(data.empty&&!data.cards&&last?.empty&&tab.status==="complete")return searchResults(data);
-      stable=last&&last.cards===data.cards?stable+1:0;
-      last=data;
-      if(stable>=6&&tab.status==="complete")break;
-    }
-    if(last?.rows?.length||last?.empty&&!last.cards)return searchResults(last);
-    if(last?.cards)throw Error("页面有 "+last.cards+" 条结果，未能识别公众号署名。请打开搜索页核对。");
-    if(!observed)throw Error("搜索页没有加载完成，或当前没有读取权限。请打开搜索页核对。");
-    throw Error("搜狗微信没有返回可识别的列表。请打开搜索页，等文章出现后点「读取此页」。");
-  }
-  // Only re-read the specific tab the user requested, never an unrelated tab.
-  let opened;
-  async function retained(url){
-    if(!opened?.verify||opened.url!==url)return;
-    const current=opened;
-    let tab;
-    try{tab=await chrome.tabs.get(current.id)}catch{}
-    if(tab?.url){
-      const u=new URL(tab.url),expected=new URL(url);
-      if(verificationPage(u)||searchPage(u)&&u.searchParams.get("query")===expected.searchParams.get("query")&&
-        (u.searchParams.get("page")||"1")===(expected.searchParams.get("page")||"1"))return tab;
-    }
-    if(opened===current)opened=null;
-  }
-  async function openSearch(word,page){
-    const url=W.searchUrl(word,page);
-    const existing=await retained(url);
-    if(existing){
-      await chrome.tabs.update(existing.id,{active:true});
-      await chrome.windows.update(existing.windowId,{focused:true});
-      return "retained";
-    }
-    const start=Number(page)===1?"https://weixin.sogou.com/":url;
-    const [win]=await chrome.windows.getAll({windowTypes:["normal"]});
-    let tab;
-    if(win){
-      tab=await chrome.tabs.create({windowId:win.id,url:start,active:true});
-      await chrome.windows.update(win.id,{focused:true});
-    }else{
-      const window=await chrome.windows.create({url:start,type:"normal",focused:true});
-      tab=window.tabs?.[0];
-    }
-    if(!tab?.id)throw Error("无法打开搜索页，请先打开普通 Chrome 窗口。");
-    opened={id:tab.id,url};
-  }
-  async function readOpened(word,page,signal){
-    const url=W.searchUrl(word,page);
-    if(!opened||opened.url!==url)throw Error("请先用当前关键词点「打开搜索页」。");
-    const current=opened;
-    const results=await readList(current.id,url,signal,true);
-    current.verify=false;
-    return results;
-  }
-  async function visit(url,search,signal,work){
-    const windows=await chrome.windows.getAll({windowTypes:["normal"]});
-    if(!windows.length)throw Error("请先打开一个普通 Chrome 窗口。");
-    signal.throwIfAborted();
-    const tab=await chrome.tabs.create({windowId:windows[0].id,url,active:false});
-    let foreground=false;
-    try{
-      if(search){
-        try{return await readList(tab.id,url,signal)}
-        catch(e){
-          if(e.keep){foreground=true;opened={id:tab.id,url,verify:!!e.verify}}
-          throw e;
-        }
-      }
-      for(let i=0;i<50;i++){
-        await sleep(400);signal.throwIfAborted();
-        const t=await chrome.tabs.get(tab.id);
-        if(t.active){foreground=true;throw Object.assign(Error("临时标签已切到前台，已暂停并为你保留页面。"),{pause:true})}
-        if(t.status!=="complete"||!t.url)continue;
-        const u=new URL(t.url);
-        if(u.hostname==="weixin.sogou.com"&&u.pathname==="/link")continue;
-        if(!articlePage(u))throw limited();
-        const [frame]=await runOn(t.id,readWxHeader);
-        const data=frame?.result;
-        if(data?.limited)throw limited();
-        if(data?.ready&&(data.date||i>=5)){
-          signal.throwIfAborted();return await work(t.id,frame.documentId,data);
-        }
-        if(i>=15)break;
-      }
-      throw Error("未读到公开正文，可能已失效、需要验证或页面加载超时。");
-    }finally{
-      if(!foreground)try{
-        const t=await chrome.tabs.get(tab.id);
-        if(!t.active&&t.url){
-          const u=new URL(t.url);
-          const ourPage=search?(t.url===url||searchPage(u)&&u.searchParams.get("query")===new URL(url).searchParams.get("query")):
-            W.resultLink(t.url)||articlePage(u);
-          if(ourPage||t.url==="about:blank")await chrome.tabs.remove(t.id);
-        }
-      }catch{}
-    }
-  }
-  async function query(word,page,signal){
-    const url=W.searchUrl(word,page);
-    if(await retained(url))return readOpened(word,page,signal);
-    return visit(url,true,signal);
   }
   function prepare(reading,header,capture){
     if(!reading||reading.error||(!reading.rows?.length&&!reading.assets?.length))throw Error("正文为空、受限或超出插件容量。");
@@ -381,41 +112,179 @@ const WxBrowser=(()=>{
       return null;
     }finally{signal.throwIfAborted()}
   }
-  async function collect(item,queue,signal,allowed=true){
-    const url=W.resultLink(item.url);
-    if(!url)throw Error("链接不受支持");
-    return visit(url,false,signal,async(tabId,documentId,header)=>{
-      const source=queue.inspect(item,header);
-      if(!source)return;
-      if(header.account.length>128||header.title.length>512)throw Error("页面标题或账号名称异常");
-      const original=await archivePage(tabId,documentId,signal,allowed);
-      signal.throwIfAborted();
-      let reading,prepared;
+  // Read public permalinks without opening browser windows or sending cookies.
+  async function publicHtml(value,signal){
+    const link=W.link(value);
+    if(!link)throw Error("请粘贴公众号的一篇公开原文链接。");
+    signal.throwIfAborted();
+    let res;
+    try{
+      res=await fetch(link,{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+        signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+    }catch{signal.throwIfAborted();throw Error("公开原文暂时无法读取")}
+    if([401,403,429].includes(res.status))throw limited();
+    if(!res.ok||Number(res.headers.get("content-length"))>12000000)throw Error("原文不可用或过大");
+    const raw=await res.text();
+    if(raw.length>12000000)throw Error("原文过大");
+    return raw;
+  }
+  function publisher(biz){
+    try{
+      const n=atob(biz);
+      if(/^[1-9]\d{0,19}$/.test(n)&&btoa(n).replace(/=+$/,"")===biz.replace(/=+$/,""))return "MP_WXS_"+n;
+    }catch{}
+    return "";
+  }
+  function parsePost(raw){
+    const tpl=document.createElement("template");
+    tpl.innerHTML=raw;
+    const doc=tpl.content,root=doc.querySelector("#js_content")||doc.querySelector(".rich_media_content");
+    if(!root){
+      if(/环境异常|验证后|操作频繁|访问过于频繁|安全验证|权限查看|扫码登录|请完成验证/.test(raw))throw limited();
+      throw Error("没有可识别的图文正文");
+    }
+    const outside=selector=>[...doc.querySelectorAll(selector)].filter(el=>!root.contains(el));
+    const value=selector=>outside(selector)[0]?.textContent?.trim()||"";
+    const field=name=>outside('meta[property="'+name+'"]')[0]?.getAttribute("content")?.trim()||"";
+    const title=value("#activity-name")||value(".rich_media_title")||field("og:title");
+    const account=value("#js_name")||value(".rich_media_meta_nickname")||field("article:author");
+    const addresses=outside('meta[property="og:url"],link[rel="canonical"]')
+      .map(node=>W.link(node.getAttribute("content")||node.getAttribute("href"))).filter(Boolean);
+    const canonical=addresses.filter(url=>url.includes("?"));
+    if(new Set(canonical.map(W.identity)).size>1)throw Error("原文标识冲突");
+    const url=canonical[0]||addresses[0]||"";
+    const scripts=outside("script").map(s=>s.textContent).join("\n");
+    const encoded=scripts.match(/(?:^|[\s;])(?:window\.)?(?:biz|__biz)\s*=\s*["']([a-zA-Z0-9+/=]+)["']/m)?.[1]||"";
+    const date=W.day(value("#publish_time"))||W.day(field("article:published_time"))||
+      W.day(scripts.match(/(?:^|[\s;])(?:window\.)?(?:ct|publish_time|create_time)\s*=\s*["']?(\d{10})\b/m)?.[1]);
+    const biz=canonical.length?new URL(url).searchParams.get("__biz"):encoded;
+    const id=publisher(biz);
+    if(canonical.length&&!id)throw Error("原文公众号标识无效");
+    if(id&&encoded&&publisher(encoded)&&id!==publisher(encoded))throw Error("原文公众号标识冲突");
+    return {root,doc,account,id,title,date,url};
+  }
+  async function identify(value,signal){
+    const url=W.link(value.trim()),post=parsePost(await publicHtml(url,signal));
+    const expected=url.includes("?")?publisher(new URL(url).searchParams.get("__biz")):"";
+    if(!post.id||expected&&post.id!==expected||!post.account||post.account.length>128)
+      throw Error("未确认公众号名称和标识。请换一篇该号原文或从微信读书书架选择。");
+    return {id:post.id,name:post.account,label:"原文识别 · 仅查微信读书可见目录"};
+  }
+  // Only copy static declarations from matching selectors into the existing
+  // bounded appearance table. Never attach a publisher stylesheet to the UI.
+  function classStyles(doc,root){
+    const sheet=new CSSStyleSheet(),nodes=[root,...root.querySelectorAll("*")].slice(0,6000);
+    const ids=new Map(nodes.map((n,i)=>[n,i])),table=new Map();
+    let budget=500000,selectors=0,pairs=0;
+    for(const tag of doc.querySelectorAll("style")){
+      if(!tag.textContent||tag.textContent.length>budget)continue;
+      budget-=tag.textContent.length;
+      try{sheet.replaceSync(tag.textContent)}catch{continue}
+      for(const rule of sheet.cssRules){
+        if(!rule.selectorText||!rule.style)continue;
+        for(const s of rule.selectorText.split(",")){
+          if(++selectors>1400||pairs>18000)break;
+          const selector=s.trim();
+          if(!/^[a-zA-Z0-9_.# >-]{1,120}$/.test(selector)||!/[.#]/.test(selector))continue;
+          let matches;
+          try{matches=doc.querySelectorAll(selector)}catch{continue}
+          const weight=(selector.match(/#/g)||[]).length*100+(selector.match(/\./g)||[]).length*10+selector.split(/\s+/).length;
+          for(const e of matches){
+            if(!ids.has(e)||pairs>18000)continue;
+            const row=table.get(ids.get(e))||new Map();
+            for(const key of rule.style){
+              if(++pairs>18000)break;
+              const priority=weight+(rule.style.getPropertyPriority(key)?1000:0);
+              const val=rule.style.getPropertyValue(key);
+              if(row.size>=40||row.get(key)?.priority>priority||/[\s?&](?:token|sessionid|auth|uin|key|pass_ticket)=/i.test(val))continue;
+              row.set(key,{priority,val});
+            }
+            if(row.size)table.set(ids.get(e),row);
+          }
+        }
+      }
+    }
+    return [...table].map(([i,row])=>[i,[...row].map(([key,{val}])=>[key,val])]);
+  }
+  function clean(post){
+    const {root,doc}=post;
+    for(const node of root.querySelectorAll("script,noscript,form,input,iframe,embed,object,link,meta,template,base,button"))node.remove();
+    if(root.querySelectorAll("*").length>40000)throw Error("正文结构过大");
+    const styles=classStyles(doc,root);
+    for(const tag of root.querySelectorAll("style"))tag.textContent="";
+    for(const node of [root,...root.querySelectorAll("*")]){
+      for(const a of [...node.attributes]){
+        if(/^on|^srcdoc$|^srcset$|^nonce$|^data-(?:token|uin|session|cookie|auth)|^autofocus$/i.test(a.name)||
+          /^(?:javascript|vbscript|data:text\/html)\s*:/i.test(a.value.trim()))node.removeAttribute(a.name);
+        else{
+          const clean=a.value.replace(/([?&](?:token|access_token|auth|api_key|apikey|key|pass_ticket|uin|sessionid|cookie|signature|ticket|wxtoken|exportkey|chksm|scene|from|share_token|openid|wx_header|sharer_shareinfo)=)[^&"'\s)]+/gi,"$1");
+          if(clean!==a.value)node.setAttribute(a.name,clean);
+        }
+      }
+    }
+    if(!root.textContent.trim()&&!root.querySelector("img,mp-common-image,svg"))throw Error("没有可归档的正文或图片");
+    root.id="js_content";
+    root.style.removeProperty("visibility");root.style.removeProperty("opacity");
+    if(root.style.display==="none")root.style.removeProperty("display");
+    return {html:root.outerHTML,styles:styles.filter(([i])=>i!==0).concat(styles.filter(([i])=>i===0)
+      .map(([i,pairs])=>[i,pairs.filter(([prop])=>!["opacity","visibility","display"].includes(prop))]))};
+  }
+  async function archive(item,queue,signal,allowed,post,reader){
+    const {id,title,date,account,url}=post;
+    const linked=item.url&&W.link(item.url);
+    if(item.rid){
+      if(id&&id!==item.accountId)throw Error("原文公众号标识与所选账号不符");
+      if(!title||W.normalize(title)!==W.normalize(item.title))throw Error("原文标题与目录不符");
+      if(date&&date!==item.date)throw Error("原文日期与目录不符");
+      if(account&&W.normalize(account)!==W.normalize(item.account))throw Error("原文署名与所选账号不符");
+      if(!id&&!account&&!reader)throw Error("无法核对原文所属公众号");
+      if(url&&!url.includes("?")&&linked&&url!==linked)throw Error("原文短链接与目录不符");
+    }
+    const address=url||linked||"";
+    const meta={url:address,account:account||(item.rid?item.account:""),date:date||(item.rid?item.date:""),title,ready:true,
+      ...(item.rid?{rid:item.rid,accountId:item.accountId}:{})};
+    const source=queue.inspect(item,meta);
+    if(!source)return;
+    if(!title||title.length>512||meta.account.length>128)throw Error("原文标题或署名缺失");
+    const body=clean(post);
+    const original=await WxArchive.capture(body.html,signal,allowed,body.styles);
+    signal.throwIfAborted();
+    let prepared;
+    try{
+      const local=await WxArchive.measure(original);
+      prepared=prepare(local.reading,meta,local.layout);
+    }catch{
+      const article=ShibanArticle.fromHtml(body.html,title);
+      if(!article.blocks.length)throw Error("原文没有可编辑的内容");
+      article.author=source.account;
+      article.layout={theme:"auto",options:{}};
+      prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
+    }
+    signal.throwIfAborted();
+    const {article,style}=prepared;
+    // Refer to the same embedded asset once in original.images.
+    const refs=new Map(original.images.filter(x=>x.dataUrl).map(x=>[x.dataUrl,x.src]));
+    for(const block of article.blocks)if(block.type==="image"&&refs.has(block.src))block.src=refs.get(block.src);
+    article.original=original;
+    ArticleIO.decode(article);
+    if(!article.layout?.capture?.tree||/部分装饰缺失/.test(style))queue.notes.push(title+" · "+style);
+    if(!source.url)queue.notes.push(title+" · 仅有读书正文，未提供可复用原文链接。");
+    if(item.rid&&!date)queue.notes.push(title+" · 发布日期采用微信读书目录。");
+    saveOriginal(queue,article,source,style,original);
+  }
+  async function collect(item,queue,signal,allowed=true,client){
+    let post,reader=false;
+    if(item.rid){
       try{
-        const [read]=await runOn(tabId,readProofPage,["article"],{documentIds:[documentId]});
-        reading=read?.result;
-      }catch{signal.throwIfAborted()}
-      const capture=await readLayout(tabId,documentId,signal);
-      try{prepared=prepare(reading,header,capture)}catch{}
-      if(!prepared?.article.layout.capture?.tree){
-        // An inactive Chromium tab may have incomplete layout. Re-measure
-        // the inert archived article at phone width without navigating again.
-        try{
-          const local=await WxArchive.measure(original);
-          const fallback=prepare(reading?.rows?.length?reading:local.reading,header,local.layout);
-          if(!prepared||fallback.article.layout.capture?.tree)prepared=fallback;
-        }catch{}
-        signal.throwIfAborted();
+        post=parsePost(await client.body(item.rid));
+        reader=true;
+      }catch(e){
+        if(e.pause||signal.aborted||!item.url||e.message!=="没有可识别的图文正文")throw e;
       }
-      if(!prepared){
-        const article=ShibanArticle.fromHtml(original.html,header.title);
-        if(!article.blocks.length)throw Error("未能从原文提取有效图文");
-        article.author=source.account;
-        article.layout={theme:"auto",options:{}};
-        prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
-      }
-      saveOriginal(queue,prepared.article,source,prepared.style,original);
-    });
+    }
+    if(!post)post=parsePost(await publicHtml(item.url,signal));
+    signal.throwIfAborted();
+    await archive(item,queue,signal,allowed,post,reader);
   }
   // Serialize each post once. Splitting operates on UTF-8 Blob sizes, never
   // cuts an article and keeps every part independently importable.
@@ -464,5 +333,5 @@ const WxBrowser=(()=>{
     job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {query,openSearch,readOpened,readLayout,archivePage,allowImages,collect,grant,prepare,reopen,collectionFiles};
+  return {identify,readLayout,archivePage,allowImages,collect,prepare,reopen,collectionFiles};
 })();

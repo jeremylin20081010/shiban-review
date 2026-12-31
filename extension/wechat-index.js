@@ -1,42 +1,9 @@
 "use strict";
-// Public metadata and article snapshots live in this Chrome profile. Feed
-// directories only supply names and IDs. Never follow an arbitrary feed URL.
+// Local feed imports, previously indexed permalinks and full article snapshots.
+// No automatic third-party directory updates or external keyword lookups.
 const WxIndex=(()=>{
-  const W=WxLibrary,gh="https://raw.githubusercontent.com",rss="https://wechat2rss.xlab.app";
-  const scholar=gh+"/osnsyc/Wechat-Scholar/main/";
-  const catalogs=[scholar+"channels.json",gh+"/ttttmr/Wechat2RSS/master/list/all.md"];
-  const origins=[gh+"/*",rss+"/*"];
+  const W=WxLibrary;
   const clean=(s,max=128)=>String(s||"").trim().slice(0,max);
-  function feedURL(id){
-    if(/^(gh_|wxid_)[a-zA-Z0-9_-]{1,80}$/.test(id))return scholar+"channels/"+id+".xml";
-    if(/^rss:[0-9a-f]{40}$/.test(id))return rss+"/feed/"+id.slice(4)+".xml";
-    return "";
-  }
-  function directory(raw,kind){
-    const result=new Map();
-    function add(id,name,label){
-      name=clean(name);
-      if(name&&feedURL(id))result.set(id,{id,name,label,feed:true});
-    }
-    if(kind===0){
-      for(const entry of JSON.parse(raw)){
-        const m=/^((?:gh_|wxid_)[\w-]+)\.xml$/.exec(entry?.Id);
-        if(m)add(m[1],entry.Title,"Wechat-Scholar");
-      }
-    }else if(kind===1){
-      for(const m of raw.matchAll(/^\[([^\]\n]+)\]\(https:\/\/wechat2rss\.xlab\.app\/feed\/([a-f0-9]{40})\.xml\)/gm))
-        add("rss:"+m[2],m[1],"Wechat2RSS");
-    }else{
-      const t=document.createElement("template");t.innerHTML=raw;
-      for(const a of t.content.querySelectorAll("a[href]")){
-        if(a.closest("del,s"))continue;
-        const m=/^(?:https:\/\/wechat2rss\.xlab\.app)?\/feed\/([a-f0-9]{40})\.xml$/.exec(a.getAttribute("href"));
-        if(m)add("rss:"+m[1],a.textContent,"Wechat2RSS");
-      }
-    }
-    if(!result.size)throw Error("目录未返回可识别的账号。");
-    return [...result.values()];
-  }
   function readFeed(raw){
     if(/<!DOCTYPE|<!ENTITY/i.test(raw)||raw.length>8388608)throw Error("无法读取此订阅文件。");
     const doc=new DOMParser().parseFromString(raw,"application/xml");
@@ -58,22 +25,6 @@ const WxIndex=(()=>{
     }
     return {name,rows,invalid};
   }
-  async function fetchText(url,signal){
-    const response=await fetch(url,{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
-      signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
-    if(!response.ok||!response.body||Number(response.headers.get("content-length"))>8388608)throw Error("订阅不可用。");
-    const reader=response.body.getReader(),decoder=new TextDecoder();
-    let bytes=0,raw="";
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      if((bytes+=value.byteLength)>8388608){await reader.cancel();throw Error("订阅过大。")}
-      raw+=decoder.decode(value,{stream:true});
-    }
-    return raw+decoder.decode();
-  }
-  // Strip temporary URLs before persisting even when the same search card is
-  // visible for the duration of the current dialog.
   function merge(older,newer){
     const byKey=new Map();
     for(const row of [...older,...newer]){
@@ -124,40 +75,11 @@ const WxIndex=(()=>{
         const get=s.get(a.id);
         get.onsuccess=()=>{
           const previous=get.result;
-          s.put({id:a.id,name:clean(a.name),label:a.label,feed:!!feedURL(a.id),
+          s.put({id:a.id,name:clean(a.name),label:a.label,feed:false,
             seeds:merge(previous?.seeds||[],a.seeds||[])});
         };
       }
     });
-  }
-  async function update(signal){
-    const results=await Promise.allSettled(catalogs.map(async(url,i)=>{
-      const last=await transaction(["meta"],"readonly",s=>s.get(url));
-      if(last&&Date.now()-last<86400000)return;
-      let entries;
-      try{entries=directory(await fetchText(url,signal),i)}
-      catch(e){
-        if(!i||signal.aborted)throw e;
-        entries=directory(await fetchText(rss+"/list/all/",signal),2);
-      }
-      signal.throwIfAborted();
-      await save(entries);
-      await transaction(["meta"],"readwrite",s=>s.put(Date.now(),url));
-    }));
-    signal.throwIfAborted();
-    return results.flatMap((v,i)=>v.status==="rejected"?[i?"Wechat2RSS":"Wechat-Scholar"]:[]);
-  }
-  async function refresh(a,signal){
-    const url=feedURL(a.id);
-    if(!url)throw Error("订阅地址无效。");
-    const {rows,invalid}=readFeed(await fetchText(url,signal));
-    signal.throwIfAborted();
-    const existing=await transaction(["accounts"],"readonly",s=>s.get(a.id));
-    const combined=merge(existing?.seeds||a.seeds||[],rows);
-    let note=invalid?invalid+" 条没有可用的微信原文链接。":"";
-    if(!rows.length)note+="本次订阅没有可用原文，已保留本机历史。";
-    try{await save([{...a,seeds:rows}])}catch{note+="本机索引写入失败。"}
-    return {rows:combined,note};
   }
   function fileAccount(text){
     const {name,rows,invalid}=readFeed(text);
@@ -180,7 +102,7 @@ const WxIndex=(()=>{
     await transaction(["accounts"],"readwrite",s=>{
       const get=s.get(id);
       get.onsuccess=()=>{
-        const a=get.result||{id,name:src.account,label:"公开原文",feed:!!feedURL(id)};
+        const a=get.result||{id,name:src.account,label:"公开原文",feed:false};
         s.put({...a,seeds:merge(a.seeds||[],[record])});
       };
     });
@@ -205,23 +127,5 @@ const WxIndex=(()=>{
     const a=await transaction(["articles"],"readonly",s=>s.get(W.identity(url)));
     if(a?.original?.html&&(!item.account||W.normalize(item.account)===W.normalize(a.source.account)))return a;
   }
-  // Keep the index compact. Only inspect a bounded number of local
-  // originals for the selected account when the visible list lacks URLs.
-  async function related(name,signal){
-    const sizes=await transaction(["sizes"],"readonly",s=>s.getAll());
-    const group=(await all()).filter(a=>W.normalize(a.name)===W.normalize(name));
-    const keys=new Set(group.flatMap(a=>a.seeds||[]).map(x=>W.identity(x.url)));
-    const rows=[];
-    let budget=48*1024*1024;
-    for(const entry of sizes.filter(x=>keys.has(x.key)).sort((a,b)=>b.time-a.time).slice(0,24)){
-      signal.throwIfAborted();
-      if(entry.size>budget)continue;
-      budget-=entry.size;
-      const saved=await transaction(["articles"],"readonly",s=>s.get(entry.key));
-      if(!saved?.original?.html||W.normalize(saved.source?.account)!==W.normalize(name))continue;
-      try{rows.push(...WxArchive.articleLinks(saved.original.html))}catch{}
-    }
-    return rows;
-  }
-  return {related,origins,feedURL,directory,readFeed,merge,match,all,save,clear,update,refresh,fileAccount,remember,cached};
+  return {readFeed,merge,match,all,save,clear,fileAccount,remember,cached};
 })();
