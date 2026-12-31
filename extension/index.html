@@ -101,8 +101,9 @@
       <div id="wxReadSource" class="wxStack">
         <p id="wxHint">先在这个 Chrome 中<a href="https://weread.qq.com/" target="_blank" rel="noopener noreferrer">登录微信读书网页版</a>，再读取书架。仅列出书架中的公众号，名称在本机筛选。</p>
         <div class="wxRow"><button class="outline" id="wxReload">读取书架</button><span class="fill"></span><small id="wxCount" aria-live="polite"></small></div>
+        <p id="wxShelfState" role="status" hidden></p>
         <details id="wxIdentifyBox"><summary>书架里没有这个号？从原文识别</summary>
-          <p>粘贴该号任一篇公开原文，识别后尝试读取微信读书中的目录。不会修改书架，未收录时可切到「本机索引与链接」。</p>
+          <p>粘贴任意一篇公开原文。识别和批量读取不会修改书架，只有单独确认加入时才会添加这个号。</p>
           <div class="wxRow"><input type="url" id="wxSeed" aria-label="用于识别公众号的原文" placeholder="https://mp.weixin.qq.com/s/…" maxlength="4096"><button id="wxIdentify" class="outline">识别账号</button></div>
         </details>
       </div>
@@ -114,6 +115,7 @@
       <div class="wxRow"><input id="wxKeyword" placeholder="筛选公众号名称" maxlength="80" aria-label="公众号关键词"><button class="outline" id="wxSearch">筛选</button></div>
       <p id="wxFeedback" role="status"></p>
       <div id="wxAccounts" role="group" aria-label="勾选公众号"></div>
+      <div id="wxReaderActions" hidden></div>
       <b>2　选择发布日期</b>
       <div class="wxRow"><input type="date" id="wxStart" aria-label="开始日期"><span>至</span><input type="date" id="wxEnd" aria-label="结束日期"></div>
       <small>北京时间，含首尾两天。仅归档有权使用的图文。请保留拾版工作台，可切到其他标签或应用。</small>

@@ -13,6 +13,7 @@
   }
   const lock=["wxShelf","wxReload","wxSeed","wxIdentify","wxReopen","wxSearch","wxLocal","wxOffline","wxClear","wxAddFeed","wxKeyword","wxStart","wxEnd","wxLinks","wxStartJob","wxContinue","wxImport","wxStyle"];
   function controls(){
+    readerActions();
     for(const id of lock)$(id).disabled=!!work;
     for(const box of $("wxAccounts").querySelectorAll("input"))box.disabled=!!work||!!box.dataset.unavailable;
     $("wxPause").hidden=!work;
@@ -114,6 +115,7 @@
       const el=accountMap.get(a.id).box.parentElement;
       el.hidden=false;$("wxAccounts").append(el);
     }
+    readerActions();
     const n=[...accountMap.values()].filter(x=>x.box.checked).length;
     $("wxCount").textContent=accountMap.size+" 个公众号 · 已选 "+n+" 个";
     if(!rows.length)feedback(local?"本机没有匹配记录，可直接粘贴原文链接。":!shelf&&!accountMap.size?"先读取微信读书书架，或从一篇原文识别公众号。":"未匹配到公众号。换个关键词或用「从原文识别」。");
@@ -137,6 +139,60 @@
     filter();controls();
   }
   function renderShelf(){displayAccounts([...(shelf||[]),...identified.values()])}
+  function setShelf(books){
+    shelf=books;renderShelf();
+    $("wxReload").textContent="刷新书架";
+    const state=$("wxShelfState");
+    state.hidden=false;state.textContent="书架可读 · "+books.length+" 个已识别的公众号";
+  }
+  // Keep the explicit shelf change out of selection, refresh, start and resume.
+  // Scope consent to one named publisher and discard it on any rerender.
+  function readerActions(){
+    const area=$("wxReaderActions");
+    area.replaceChildren();area.hidden=true;
+    if(local||work)return;
+    for(const {a,box} of accountMap.values()){
+      if(!box.checked)continue;
+      const entry=shelf?.find(b=>b.id===a.id);
+      if(!entry&&!identified.has(a.id))continue;
+      const card=document.createElement("div"),row=document.createElement("div"),text=document.createElement("span");
+      row.className="wxRow";row.append(text);card.append(row);
+      area.hidden=false;area.append(card);
+      if(entry){
+        text.textContent=entry.name+" · 已在书架";
+        const href=R.readerUrl(entry);
+        if(href){
+          const link=document.createElement("a");link.href=href;
+          link.textContent="阅读页";link.target="_blank";link.rel="noopener noreferrer";
+          link.title="仅在你点击时打开对应公众号的微信读书阅读页";
+          row.append(link);
+        }
+        continue;
+      }
+      text.textContent=a.name+(shelf?" · 未在书架中找到":" · 尚未核对书架");
+      const button=document.createElement("button");button.className="outline";
+      button.type="button";button.textContent="加入微信读书书架";row.append(button);
+      button.onclick=()=>{
+        const question=document.createElement("p"),yes=document.createElement("button"),no=document.createElement("button");
+        question.textContent="把「"+a.name+"」（尾号 "+a.id.slice(7).slice(-5)+"）加入当前登录账号的微信读书书架？这会修改书架，已有的账号不会重复添加。";
+        yes.type=no.type="button";yes.className="primary";yes.textContent="确认加入";
+        no.className="text";no.textContent="取消";no.onclick=readerActions;
+        row.replaceChildren(yes,no);card.prepend(question);
+        yes.onclick=()=>{
+          if(!yes.isConnected||work||local||!box.checked||!identified.has(a.id))return;
+          action(async signal=>{
+            await R.grant();signal.throwIfAborted();
+            feedback("正在核对书架并添加「"+a.name+"」…");
+            const books=await R.client(signal).join(a.id);
+            signal.throwIfAborted();setShelf(books);
+            const pending=job?.reader&&!job.done&&job.reader.accounts.some(x=>x.id===a.id);
+            feedback("书架已确认「"+a.name+"」。"+(pending?"点「继续」恢复原批次，无需替换。":"选择日期后点「批量读取」。"));
+            if(pending)refresh("书架已更新。点「继续」重新核对目录，保留已读文章。");
+          },true);
+        };
+      };
+    }
+  }
   async function action(fn,searching=false){
     if(work)return;
     work=new AbortController();controls();
@@ -150,10 +206,11 @@
   function loadShelf(){
     action(async signal=>{
       await R.grant();signal.throwIfAborted();
+      $("wxShelfState").hidden=true;
       feedback("正在读取微信读书公众号…");
       const books=await R.client(signal).shelf();signal.throwIfAborted();
-      shelf=books;renderShelf();
-      $("wxReload").textContent="刷新书架";
+      setShelf(books);
+      if(!books.length&&!identified.size)feedback("书架连接正常，未列出公众号。可以从一篇公开原文识别账号。");
     },true);
   }
   function search(){if(!local&&!shelf&&!accountMap.size)loadShelf();else filter()}
@@ -170,6 +227,7 @@
     controls();refresh("正在准备文章…");
   }
   async function start(signal,resume){
+    if(resume&&local&&job.reader)throw Error("请切回「微信读书」再点「继续」，保留本批结果。");
     if(resume&&local&&offline.checked&&!job.offline)throw Error("本批任务需要联网，已保持暂停。请先取消「仅用本机缓存」或返回微信读书。");
     const useReader=resume?!!job.reader:!local;
     const useCache=resume?!!job.offline:local&&offline.checked;
@@ -191,6 +249,13 @@
       next.offline=useCache;next.reused=0;resetJob(next);
     }
     const client=useReader?R.client(signal):null;
+    if(useReader){
+      refresh("正在核对微信读书书架…");
+      $("wxShelfState").hidden=true;
+      const books=await client.shelf();
+      signal.throwIfAborted();
+      setShelf(books);
+    }
     const read=async(item,q,abort)=>{
       if(item.rid){
         const before=q.results.length;

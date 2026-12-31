@@ -5,19 +5,22 @@ const WxRead=(()=>{
   const W=typeof WxLibrary!=="undefined"?WxLibrary:require("./wechat-library.js");
   const origin="https://weread.qq.com",book=/^MP_WXS_[1-9]\d{0,19}$/;
   const pause=msg=>Object.assign(Error(msg),{pause:true});
-  const login="请在同一 Chrome 配置登录微信读书网页版或完成验证，再回到拾版重试。";
+  const login="微信读书未接受这次请求的登录状态，请在当前 Chrome 确认网页版账号后重试。";
+  const validKey=k=>typeof k==="string"&&/^[a-zA-Z0-9]{1,160}$/.test(k);
+  const readerUrl=a=>validKey(a?.readerKey)?origin+"/web/mp/reader/"+a.readerKey:"";
   const validName=s=>typeof s==="string"&&s.trim().length>0&&s.length<=128;
   function shelf(data){
-    if(!Array.isArray(data?.books))throw pause("未读到微信读书书架。"+login);
+    if(!Array.isArray(data?.books))throw pause("书架 · 未识别到书架列表，请刷新微信读书网页后点「读取书架」。");
     const found=new Map();
     for(const b of data.books){
       if(!book.test(b?.bookId)||!validName(b.title))continue;
-      found.set(b.bookId,{id:b.bookId,name:b.title.trim(),label:"微信读书"});
+      const key=validKey(b.readerKey)?b.readerKey:"";
+      found.set(b.bookId,{id:b.bookId,name:b.title.trim(),label:"微信读书",...(key?{readerKey:key}:{})});
     }
     return [...found.values()];
   }
   function page(data,id){
-    if(!book.test(id)||!Array.isArray(data?.reviews))throw pause("目录格式有变化，未确认范围。"+login);
+    if(!book.test(id)||!Array.isArray(data?.reviews))throw pause("目录 · 返回格式有变化，无法确认范围。");
     const groups=data.reviews,rows=[];
     for(const group of groups){
       if(!Array.isArray(group?.subReviews)||!group.subReviews.length)throw pause("发现空的推送组，未确认本页完整性。");
@@ -44,19 +47,26 @@ const WxRead=(()=>{
       return "/web/mp/content?reviewId="+encodeURIComponent(id);
     throw Error("微信读书请求参数无效");
   }
-  // Read only fixed same-origin GET endpoints. No cookie access, page DOM,
-  // navigation, activation or login automation. This function is self-contained.
-  async function getReader(path,localSignal){
+  // Self-contained isolated-world transport. Reads use a separate endpoint
+  // allowlist. Only a confirmed, single-account shelf change can POST.
+  async function getReader(path,localSignal,addId="",readerPath=""){
     const host="https://weread.qq.com";
     if(!localSignal&&location.origin!==host)return {status:0};
-    if(!/^\/(?:web\/shelf\/sync|web\/mp\/articles|web\/mp\/content)\?[^#]*$/.test(path))return {status:0};
+    if(readerPath&&location.pathname!==readerPath)return {status:0,issue:"changed"};
+    const adding=path==="/mp/shelf/addToShelf";
+    if(adding?!/^MP_WXS_[1-9]\d{0,19}$/.test(addId):
+      addId||!/^\/(?:web\/shelf\/sync|web\/mp\/articles|web\/mp\/content)\?[^#]*$/.test(path))return {status:0};
     const control=new AbortController(),timer=setTimeout(()=>control.abort(),25000);
     const cancel=()=>control.abort();
     localSignal?.addEventListener("abort",cancel,{once:true});
     try{
-      const res=await fetch(host+path,{method:"GET",credentials:"include",cache:"no-store",
-        redirect:"error",signal:control.signal});
-      if(!res.ok)return {status:res.status};
+      const init={method:adding?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",signal:control.signal};
+      if(adding){
+        init.headers={"Content-Type":"application/json;charset=UTF-8"};
+        init.body=JSON.stringify({bookIds:[addId]});
+      }
+      const res=await fetch(host+path,init);
+      if(!res.body)return adding&&res.ok?{status:200,data:{}}:{status:res.status,issue:"empty"};
       if(Number(res.headers.get("content-length"))>12000000)return {status:413};
       const stream=res.body.getReader(),decoder=new TextDecoder();
       let raw="",size=0;
@@ -67,19 +77,45 @@ const WxRead=(()=>{
         raw+=decoder.decode(value,{stream:true});
       }
       raw+=decoder.decode();
-      if(path.startsWith("/web/mp/content?")&&!/^\s*[\[{]/.test(raw))return {status:200,html:raw};
-      let data;
-      try{data=JSON.parse(raw)}catch{return {status:401}}
-      if(!data||Number(data.errCode||data.errcode||0)!==0)return {status:403};
-      // Never transfer unrelated books, user details or reading progress.
-      if(path.startsWith("/web/shelf/")){
-        const books=Array.isArray(data.books)?data.books.filter(b=>/^MP_WXS_\d+$/.test(b?.bookId))
-          .map(b=>({bookId:b.bookId,title:b.title})):null;
-        return {status:200,data:{books}};
+      const status=res.status,isBody=path.startsWith("/web/mp/content?");
+      const text=raw.trimStart();
+      if(adding&&res.ok&&!text)return {status:200,data:{}};
+      if(!/^[\[{]/.test(text)){
+        if(isBody&&res.ok&&/(?:id=["']js_content|rich_media_content)/i.test(text))return {status,html:raw};
+        const snippet=text.slice(0,8000);
+        const issue=/安全验证|请完成验证|人机验证|当前环境异常|滑块|captcha/i.test(snippet)?"verify":
+          /扫码登录|请(?:先)?登录|登录已过期|重新登录|<h1>登录/.test(snippet)?"login":
+          /暂无权限|无权访问|权限不足/.test(snippet)?"access":"format";
+        if(isBody&&res.ok&&issue==="format"&&text)return {status,html:raw};
+        return {status,issue};
       }
-      if(path.startsWith("/web/mp/content?"))return {status:401};
-      return {status:200,data:{reviews:data.reviews,hasMore:data.hasMore}};
-    }catch{return {status:0}}
+      // Keep only bounded status codes. Never send raw provider messages,
+      // HTML error pages, redirects or account credentials to the UI.
+      let data;
+      try{data=JSON.parse(raw)}catch{return {status,issue:"format"}}
+      if(!data||Array.isArray(data)||typeof data!=="object")return {status,issue:"format"};
+      const codes=[data.errCode,data.errcode,data.data?.errCode,data.data?.errcode];
+      for(const value of codes){
+        if(value==null||value===""||value===0||value==="0")continue;
+        if(!["string","number"].includes(typeof value)||!(/^-?\d{1,8}$/.test(String(value))))return {status,issue:"format"};
+        return {status,code:Number(value)};
+      }
+      if(!res.ok)return {status};
+      if(Number.isInteger(data.statusCode)&&data.statusCode>=400&&data.statusCode<=599)return {status:data.statusCode};
+      if(adding)return {status:200,data:{}};
+      if(isBody)return {status,issue:"format"};
+      if(path.startsWith("/web/shelf/")){
+        const list=data.books??data.data?.books;
+        const books=Array.isArray(list)?list.filter(b=>/^MP_WXS_[1-9]\d{0,19}$/.test(b?.bookId))
+          .map(b=>{
+            const key=String(b.deepLink||"").match(/[?&]v=([a-zA-Z0-9]{1,160})(?:[&#]|$)/)?.[1];
+            return {bookId:b.bookId,title:b.title,...(key?{readerKey:key}:{})};
+          }):null;
+        return {status,data:{books}};
+      }
+      const payload=data.reviews!==undefined?data:data.data;
+      return {status,data:{reviews:payload?.reviews,hasMore:payload?.hasMore}};
+    }catch{return {status:0,issue:control.signal.aborted?"timeout":"network"}}
     finally{clearTimeout(timer);localSignal?.removeEventListener("abort",cancel)}
   }
   function sleep(ms,signal){
@@ -90,17 +126,20 @@ const WxRead=(()=>{
       signal.addEventListener("abort",stop,{once:true});
     });
   }
-  async function exchange(path,signal){
-    // Prefer the browser's own WeRead origin when the user already has it
-    // open. Otherwise make the same bounded request directly from the extension.
+  async function exchange(path,signal,{reader="",addId=""}={}){
+    // Prefer an already open matching reader over the shelf or another
+    // publisher's tab. Never navigate, activate or close a user tab.
     const api=globalThis.chrome;
     const tabs=await api?.tabs?.query?.({url:origin+"/*"}).catch(()=>[]);
     signal.throwIfAborted();
-    const tab=tabs?.find(t=>t.url?.startsWith(origin+"/")&&!t.discarded&&t.status==="complete");
-    if(!tab||!api.scripting)return getReader(path,signal);
+    const usable=(tabs||[]).filter(t=>t.url?.startsWith(origin+"/")&&!t.pendingUrl&&!t.discarded&&t.status==="complete");
+    const exact=reader&&usable.find(t=>t.url.split(/[?#]/)[0]===reader);
+    const tab=exact||usable.find(t=>!t.url.startsWith(origin+"/web/mp/reader/"))||(!reader&&usable[0]);
+    if(!tab||!api.scripting)return getReader(path,signal,addId);
     let timer,stop;
     try{
-      const run=api.scripting.executeScript({target:{tabId:tab.id},world:"ISOLATED",func:getReader,args:[path]});
+      const args=exact||addId?[path,null,addId,exact?reader.slice(origin.length):""]:[path];
+      const run=api.scripting.executeScript({target:{tabId:tab.id},world:"ISOLATED",func:getReader,args});
       const limit=new Promise((_,reject)=>{
         timer=setTimeout(()=>reject(pause("微信读书响应超时，请稍后继续。")),30000);
         stop=()=>reject(signal.reason);signal.addEventListener("abort",stop,{once:true});
@@ -116,28 +155,68 @@ const WxRead=(()=>{
     }
   }
   function response(action,result){
-    if(result.status===413)throw Error("单次内容超过容量");
-    if(result.status===429)throw pause("微信读书请求过于频繁，请稍后继续。");
-    if([401,403].includes(result.status))throw pause(login);
-    if(result.status!==200)throw pause("微信读书暂时不可用，请检查网络和登录状态后继续。");
+    const stage=({shelf:"书架",page:"目录",body:"正文",join:"加入书架"})[action]||"微信读书";
+    const {status,code,issue}=result;
+    const ref=Number.isSafeInteger(code)?"服务码 "+code:status&&status!==200?"HTTP "+status:"";
+    const fail=(kind,reason)=>{throw Object.assign(pause(stage+(ref?" · "+ref:"")+" · "+reason),{kind,stage})};
+    if(status===413)throw Error("单次内容超过容量");
+    if(status===429)fail("rate","请求过于频繁，请稍后再试。");
+    if(issue==="verify"||code===-2041)fail("verify","微信读书要求验证或暂时限制访问。请在网页中检查提示，稍后继续。");
+    if(code===-2042||issue==="access")fail("access","微信读书未授予本次访问权限。");
+    if(code===-2010||code===-2012||issue==="login"||status===401)fail("login",login);
+    if(status===403)fail("access","微信读书拒绝了本次请求。");
+    if(code)fail("service","微信读书返回异常，请按上方服务码排查。");
+    if(issue==="changed")fail("changed","所选阅读页已变化，请等页面加载后继续。");
+    if(issue==="timeout")fail("network","微信读书响应超时，请稍后继续。");
+    if(!status||status>=500)fail("network","网络或服务暂时不可用，请稍后继续。");
+    if(issue||status!==200)fail("format","未收到可识别的数据，请检查网页版是否正常。");
     if(action!=="body")return result.data;
     const html=result.html;
-    if(!html||(!/(?:id=["']js_content|rich_media_content)/i.test(html)&&
-      /验证|扫码登录|请登录|暂无权限|访问频繁|安全检查|环境异常/.test(html)))throw pause(login);
+    if(!html)fail("format","正文为空。");
+    if(!/(?:id=["']js_content|rich_media_content)/i.test(html)&&
+      /验证|扫码登录|请登录|暂无权限|访问频繁|安全检查|环境异常/.test(html))fail("verify","请在微信读书网页版核对访问提示后继续。");
     return html;
   }
   function client(signal,send=exchange,delay=sleep){
-    let next=0;
+    let next=0,books;
     async function request(action,id,offset){
-      const path=endpoint(action,id,offset);
+      const adding=action==="join"&&book.test(id);
+      const path=adding?"/mp/shelf/addToShelf":endpoint(action,id,offset);
+      const accountId=action==="body"?id.match(/^MP_WXS_\d+/)?.[0]:action==="page"?id:null;
+      const reader=accountId?readerUrl(books?.find(b=>b.id===accountId)):"";
       if(next>Date.now())await delay(next-Date.now(),signal);
       signal.throwIfAborted();
       next=Date.now()+3000;
-      const reply=await send(path,signal);
+      const reply=await send(path,signal,{reader,addId:adding?id:""});
       signal.throwIfAborted();
-      return response(action,reply);
+      try{return response(action,reply)}
+      catch(e){
+        if(books&&accountId&&e.pause){
+          const present=books.some(b=>b.id===accountId);
+          const scope=present?"本次书架中已找到该号。":"本次书架中未找到该号。";
+          const hint=e.kind!=="access"?"":!present?"可选择「加入微信读书书架」后继续。":
+            reader?"可打开该号的「阅读页」，确认能阅读后点「继续」。":"请在微信读书网页确认该号的文章是否可读。";
+          e.message="书架可读，"+scope+"\n"+e.message+hint;
+        }
+        throw e;
+      }
     }
-    return {shelf:async()=>shelf(await request("shelf")),
+    async function refresh(){
+      books=shelf(await request("shelf"));
+      return books;
+    }
+    // Only the dedicated confirmation handler calls this method. Check the
+    // current shelf first and never infer success from the write response.
+    async function join(id){
+      if(typeof id!=="string"||!book.test(id))throw Error("公众号标识无效");
+      const before=await refresh();
+      if(before.some(b=>b.id===id))return before;
+      await request("join",id);
+      const after=await refresh();
+      if(!after.some(b=>b.id===id))throw pause("已提交加入请求，书架暂未返回该号。请稍后点「刷新书架」核对，先不要重复提交。");
+      return after;
+    }
+    return {shelf:refresh,join,shelfStatus:id=>books?.some(b=>b.id===id),
       page:async(id,offset)=>page(await request("page",id,offset),id),
       body:rid=>request("body",rid)};
   }
@@ -163,7 +242,11 @@ const WxRead=(()=>{
         signal.throwIfAborted();
         if(!offset)first=JSON.stringify(part);
         report.pages++;
-        if(!part.count){ended=true;break}
+        if(!part.count){
+          if(offset===0&&client.shelfStatus?.(account.id)===false)
+            throw pause("书架可读，本次未找到「"+account.name+"」，目录首页也没有返回文章。可选择「加入微信读书书架」后继续。");
+          ended=true;break;
+        }
         const before=found.size;
         for(const row of part.rows){
           const previous=found.get(row.rid);
@@ -225,6 +308,6 @@ const WxRead=(()=>{
     const origins=[origin+"/*",...WxArchive.hosts];
     if(!await chrome.permissions.request({origins}))throw Error("未取得微信读书和图床权限。可重新授权，或用本机索引查看已存文章。");
   }
-  return {origin,shelf,page,endpoint,response,client,start,run,scan,pause,grant};
+  return {origin,shelf,page,endpoint,response,client,start,run,scan,pause,grant,readerUrl};
 })();
 if(typeof module!=="undefined")module.exports=WxRead;

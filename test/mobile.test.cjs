@@ -275,6 +275,33 @@ async function fixture(makeWriter){
       check(!$("wxContinue").hidden&&$("wxStatus").textContent.includes("登录过期")&&$("wxJson").disabled,"WeRead lost pause");
       $("wxContinue").click();await idle();
       check(attempts===2&&paths.length===0&&$("wxContinue").hidden,"WeRead did not resume");
+      // Reproduce identifying an unlisted publisher, encountering a
+      // permission error, confirming an add, then continuing the same job.
+      const lookup=WxBrowser.identify,clientFactory=WxRead.client;
+      let joined=false,adds=0;
+      const listed={id,name:account,label:"微信读书",readerKey:"sample42"};
+      const newShelf=async()=>joined?[listed]:[];
+      WxRead.client=()=>({...clientFactory(),shelf:newShelf,
+        page:async(book,offset)=>{
+          if(!joined)WxRead.response("page",{status:200,code:-2042});
+          return clientFactory().page(book,offset);
+        },
+        join:async requested=>{check(requested===id,"wrong add");adds++;joined=true;return newShelf()}});
+      WxBrowser.identify=async()=>({id,name:account,label:"原文识别"});
+      $("wxReload").click();await idle();
+      $("wxIdentify").click();await idle();
+      const button=name=>[...$("wxReaderActions").querySelectorAll("button")].find(b=>b.textContent===name);
+      check(button("加入微信读书书架")&&adds===0,"missing explicit shelf action");
+      $("wxReplace").click();$("wxStartJob").click();await idle();
+      check(!adds&&!$("wxContinue").hidden&&$("wxStatus").textContent.includes("-2042"),"incorrect catalog error");
+      button("加入微信读书书架").click();button("取消").click();
+      check(!adds&&button("加入微信读书书架"),"cancelled shelf add");
+      button("加入微信读书书架").click();button("确认加入").click();await idle();
+      check(adds===1&&$("wxReaderActions").querySelector("a")?.href.endsWith("/reader/sample42")&&
+        !$("wxContinue").hidden&&!$("wxReplace").checked,"shelf recovery");
+      $("wxContinue").click();await idle();
+      check(adds===1&&$("wxContinue").hidden&&$("wxArticles").options.length===1,"resume after add "+$("wxStatus").textContent);
+      WxBrowser.identify=lookup;WxRead.client=clientFactory;
       await WxIndex.clear();
       check(!(await WxIndex.all()).length&&!(await WxIndex.cached({url:items[0]})),"index cleanup");
     }finally{window.fetch=realFetch;window.setTimeout=originalTimer}
