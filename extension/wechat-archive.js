@@ -32,6 +32,7 @@ const WxArchive=(()=>{
     const unique=new Map();
     for(const row of rows)unique.set(row.text,unique.has(row.text)?null:row);
     const root=parse(original.html),found=new Map();
+    applyAppearance(root,original.appearance||[]);
     for(const el of root.querySelectorAll("span[style],strong[style],b[style],mark[style],em[style]")){
       const color=sourceColor(el.style?.backgroundColor);
       if(!color)continue;
@@ -40,6 +41,19 @@ const WxArchive=(()=>{
       found.set(row,found.has(row)&&found.get(row)!==color?"":color);
     }
     for(const [row,color] of found)if(color)row.background=color;
+    // Preserve only small, numeric skews on single-label frames. A page
+    // transform, scale, translate or arbitrary CSS must not move the editor.
+    const frames=new Map();
+    for(const el of root.querySelectorAll("section[style],div[style],p[style]")){
+      const skew=/^skew([XY]?)\((-?\d{1,2}(?:\.\d+)?)deg\)$/i.exec(el.style?.transform);
+      if(!skew||Math.abs(+skew[2])>30)continue;
+      const row=unique.get(el.textContent.trim());
+      if(!row)continue;
+      if(!frames.has(row))frames.set(row,new Map());
+      const paint=sourceColor(el.style.backgroundColor),layers=frames.get(row);
+      layers.set(paint,layers.has(paint)?"":"skew"+skew[1]+"("+Number(skew[2])+"deg)");
+    }
+    return frames;
   }
   // Inspect only explicit public article references inside the archived
   // body. The title must also match a dated card before any URL is followed.

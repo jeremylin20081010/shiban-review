@@ -144,14 +144,19 @@ const ArticleIO=(()=>{
       blocks.push(item);
     }
     const paragraphs=paragraphDetails(layout?.paragraphs);
+    let capture=layout?.capture;
     if(original&&paragraphs?.length&&layout?.options?.templateMode==="source"){
-      WxArchive.recoverPaint(original,paragraphs);
+      const frames=WxArchive.recoverPaint(original,paragraphs);
       // Do not reclassify manual changes when reopening an edited article.
       if(layout.sourceRoles!==1)repairSourceRoles(blocks,paragraphs);
+      if(frames.size&&capture?.tree){
+        const tree=TemplateTree.recoverFrames(capture.tree,blocks,paragraphs,frames);
+        if(tree)capture={...capture,tree};
+      }
     }
     if(native)FlipPages.infer(blocks,!String(layout?.capture?.name||"").includes("全展开"));
     return {format:"shiban-v1",doc:{...(original?{original}:{}),name:article.title||"导入的图文",blocks,roleVersion:2,paragraphs,theme:builtinId(layout?.theme),options:options(layout?.options)},
-      theme:article.template?{design:article.template}:layout?.capture};
+      theme:article.template?{design:article.template}:capture};
   }
   function parse(raw,mode="auto"){
     if(typeof raw!=="string"||raw.length>maxFile)throw Error("请使用 288 MB 以内的文章。");

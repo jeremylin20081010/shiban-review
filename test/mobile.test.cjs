@@ -234,7 +234,7 @@ async function fixture(makeWriter){
             leaf("heading","color:#fff;background-color:#a0240f;")]}
         ]}};
         const legacy={schema:"shiban.article",version:1,title:"灯光展",author:"摄影社",
-          original:{html:'<div id="js_content"><img data-src="'+src+'"><p><span style="background-color:#cbab73"><strong>'+label+'</strong></span></p><p>'+mixed+'</p><p>'+normal+'</p><p>07</p><p>'+heading+'</p></div>',images:archive.images},
+          original:{html:'<div id="js_content"><img data-src="'+src+'"><p><span style="background-color:#cbab73"><strong>'+label+'</strong></span></p><p>'+mixed+'</p><p>'+normal+'</p><p style="background-color:#cbab73;transform:skew(-12deg)">07</p><p style="transform:skew(12deg);background-color:#a0240f">'+heading+'</p></div>',images:archive.images},
           layout:{options:{templateMode:"source"},paragraphs:rows,capture:{tree:frame,color:"#a0240f",name:"灯光展",styles:{body:"font-size:15px;"}}},
           blocks:[{type:"image",src},{type:"heading",text:label},{type:"paragraph",bold:true,text:mixed},
             {type:"paragraph",text:normal},{type:"heading",text:"07  "+heading}]};
@@ -256,6 +256,7 @@ async function fixture(makeWriter){
               getComputedStyle(at(4).lastElementChild).color==="rgb(160, 36, 15)","mixed range emphasis");
             check(at(5).textContent===normal&&getComputedStyle(at(5).firstElementChild).color==="rgb(45, 45, 45)"&&at(5).offsetHeight>0,"body invisible");
             check(at(6).textContent===heading&&holder.querySelector("[data-proof-label]")?.textContent==="07"&&holder.querySelectorAll("[data-proof-label]").length===1,"invented heading number");
+            check(holder.querySelector("[data-proof-label]").style.transform==="skew(-12deg)"&&at(6).style.transform==="skew(12deg)","lost original frame angles");
             const visible=holder.textContent;
             holder.innerHTML=renderArticle(d,t);
             check(holder.textContent===visible&&!holder.querySelector("[data-index]"),"editable and exported content differ");

@@ -406,6 +406,25 @@ const TemplateTree=(()=>{
     if(pending||i!==blocks.length)return null;
     return {prefix,at,numbers,titles,inside:true,number:true,before:new Map(),after:new Map(),inserts:new Map()};
   }
+  function recoverFrames(raw,blocks,rows,frames){
+    const tree=sanitize(raw);
+    if(!tree)return;
+    const plan=analyze(tree),source=sourceParagraphs(blocks,rows);
+    const bind=archiveBinding(blocks,plan.get(tree.root),source);
+    if(!bind)return;
+    function walk(node){
+      const leaves=plan.get(node),slot=leaves[0];
+      if(leaves.length===1&&["heading","number"].includes(slot.role)){
+        const row=bind.numbers.get(slot)||source.get(blocks[bind.at.get(slot)?.[0]])?.row;
+        const paint=sourceColor(node.style.match(/(?:^|;)background-color:([^;]+);/)?.[1]);
+        const skew=frames.get(row)?.get(paint);
+        if(skew&&(paint||node===slot)&&!node.style.includes("transform:"))node.style+=clean("transform:"+skew+";");
+      }
+      node.children.forEach(walk);
+    }
+    walk(tree.root);
+    return tree;
+  }
   function render(doc,theme,parts,inline,interactive,source){
     const tree=theme.tree,blocks=doc.blocks,plan=layoutPlan(tree,doc.options),split=sections(blocks,plan);
     const archive=archiveBinding(blocks,plan.get(tree.root),source);
@@ -765,5 +784,5 @@ const TemplateTree=(()=>{
     if(tree.omitted)messages.push("已略过不支持的媒体组件");
     return messages.join(" · ");
   }
-  return {sanitize,render,analyze,layoutPlan,describe,distribute};
+  return {sanitize,render,analyze,layoutPlan,describe,distribute,recoverFrames};
 })();
