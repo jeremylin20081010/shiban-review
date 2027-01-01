@@ -295,3 +295,17 @@ test("WeRead: -2041 pauses once, matching reader is used only when ready, no fal
     if(oldDoc===undefined)delete global.document;else global.document=oldDoc;
   }
 });
+test("WeRead: unavailable body rows remain in the dated manifest without hiding later posts",async()=>{
+  const job=R.start(period,[school]);
+  const part=page(school,group(school,["empty",start],["movie",start],["gone",end],["good",end]));
+  await R.run(job,options(async(id,n)=>n?page(school):part,async(row,q)=>{
+    if(row.title==="good")return save(row,q);
+    if(row.title==="movie")throw Object.assign(Error("视频消息"),{kind:"video"});
+    R.response("body",{status:row.title==="gone"?410:404});
+  }));
+  const out=W.report(job);
+  assert.equal(out.success,1);assert.equal(out.errors.length,3);
+  assert.equal(out.history[0].inRange,4);
+  assert.deepEqual(out.index.map(x=>x.status).sort(),["missing","missing","partial","video"]);
+  assert.doesNotMatch(JSON.stringify(out.index),/MP_WXS_/);
+});

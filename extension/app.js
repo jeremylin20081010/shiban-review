@@ -83,6 +83,7 @@ function render(reset=false){
   $("article").innerHTML=renderArticle(doc,t,true);
   $("fileLabel").innerHTML=svg("FileText")+"<span>"+escapeHTML(doc.name)+"</span>";
   $("demoTag").hidden=!doc.demo;
+  $("savedOriginal").hidden=!doc.original;
   $("themeName").textContent=(doc.theme==="auto"?"智能匹配 · ":"已套用 · ")+t.name;
   const chars=bs.reduce((a,b)=>a+(b.text||"").replace(/\s/g,"").length,0),pics=bs.filter(b=>b.type==="image").length;
   $("stats").innerHTML=[[chars,"字"],[pics,"张图片"],[bs.filter(b=>b.type==="heading").length,"个小节"]].map(([n,s])=>`<div><b>${n}</b><small>${s}</small></div>`).join("");
@@ -176,7 +177,8 @@ function importProject(data){
   for(const k of ["reviewId","offlineId"])if(typeof d[k]==="string"&&/^[a-f0-9]{32}$/.test(d[k]))review[k]=d[k];
   review.offlineId??=newDraftId();
   const original=d.original?WxArchive.validate(d.original):null;
-  change(restoreDraft({...(original?{original}:{}),name:String(d.name||"本地工程"),blocks,theme:chosen,options,...review,roleVersion:d.roleVersion,warnings:Array.isArray(d.warnings)?d.warnings.map(String):[]}),themes,true);
+  const paragraphs=ArticleIO.paragraphDetails(d.paragraphs);
+  change(restoreDraft({...(original?{original}:{}),...(paragraphs?{paragraphs}:{}),name:String(d.name||"本地工程"),blocks,theme:chosen,options,...review,roleVersion:d.roleVersion,warnings:Array.isArray(d.warnings)?d.warnings.map(String):[]}),themes,true);
 }
 // Retain only the paragraph type of matching text. Pasting plain text,
 // changing a line, or starting a new draft must not reuse unrelated styles.
@@ -211,7 +213,8 @@ let pastedRows=[];
 async function processFiles(files,text="",append=false,original=[]){
   const list=Array.from(files);if(!list.length&&!text.trim())return;
   if(list.some(f=>/\.(?:json|html?)$/i.test(f.name))){
-    if(list.length!==1)return message("每次请单独导入一份文章或模板。");
+    if(list.length>1&&list.every(f=>/\.json$/i.test(f.name)))return ArticlePanel.openFiles(list);
+    if(list.length!==1)return message("请单独导入文章，或只选同一批 JSON 分卷。");
     return ArticlePanel.openFile(list[0]);
   }
   await busy("正在识别文稿，自动编排图文…",async()=>{

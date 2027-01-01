@@ -180,3 +180,24 @@ test("single and multi-article collections use the same chooser and keep layout 
   assert.equal(io.parse(JSON.stringify(W.collection(job))).list.length,2);
   assert.throws(()=>io.parse('{"schema":"shiban.collection","version":1,"articles":[]}'));
 });
+test("split collections: load one part at a time, reject duplicates, wrong totals and mismatched batches",async()=>{
+  const src=name=>fs.readFileSync(path.join(__dirname,"../extension",name+".js"),"utf8");
+  const B=new Function("module",["article","article-io","wechat-library","wechat-browser"].map(src).join("\n")+"\nreturn WxBrowser;")(undefined);
+  const signal=new AbortController().signal,read=[];
+  function file(part,batchId="one",title=String(part)){
+    return {name:"collection-"+part+".json",text:async()=>{
+      read.push(part);
+      return JSON.stringify({schema:"shiban.collection",version:1,report:{period,total:2,success:1,part,batchId},
+        articles:[{schema:"shiban.article",version:1,title,blocks:[],source:{date:period.start,url:"https://mp.weixin.qq.com/s/sample"+title}}]});
+    }};
+  }
+  const set=await B.openVolumes([file(2),file(1)],signal);
+  assert.match(set.label,/2 \/ 2/);assert.equal((await set.read(0,signal)).title,"1");
+  assert.equal((await set.read(0,signal)).title,"1");assert.deepEqual(read,[2,1,1]);
+  assert.equal((await set.read(1,signal)).title,"2");
+  assert.match((await B.openVolumes([file(2)],signal)).label,/1 \/ 2/);
+  await assert.rejects(B.openVolumes([file(1),file(1)],signal),/重复/);
+  await assert.rejects(B.openVolumes([file(1),file(2,"other")],signal),/不同批次/);
+  await assert.rejects(B.openVolumes([file(1),file(2,"one","1")],signal),/重复原文/);
+  await assert.rejects(B.openVolumes([file(1),file(3)],signal),/分卷/);
+});

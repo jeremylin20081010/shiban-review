@@ -44,7 +44,7 @@
   </aside>
   <section class="center">
     <div class="previewBar">
-      <strong>成稿预览</strong><small id="demoTag">示例</small>
+      <strong>成稿预览</strong><button class="text" id="savedOriginal" hidden>查看原文</button><small id="demoTag">示例</small>
       <select id="phoneWidth" aria-label="手机预览宽度" hidden>
         <option value="320">320 px</option><option value="360">360 px</option>
         <option value="390" selected>390 px</option><option value="430">430 px</option>
@@ -96,7 +96,7 @@
   <div class="wxColumns">
     <div class="wxStack">
       <div class="wxRow"><b>1　找公众号</b><span class="fill"></span><button class="text" id="wxReopen">打开已有合集</button></div>
-      <input hidden type="file" id="wxFile" accept=".json">
+      <input hidden type="file" id="wxFile" multiple accept=".json">
       <div class="wxRow wxSources"><button class="outline" id="wxShelf" aria-pressed="true">微信读书</button><button class="outline" id="wxLocal" aria-pressed="false">本机索引与链接</button></div>
       <div id="wxReadSource" class="wxStack">
         <p id="wxHint">先在这个 Chrome 中<a href="https://weread.qq.com/" target="_blank" rel="noopener noreferrer">登录微信读书网页版</a>，再读取书架。仅列出书架中的公众号，名称在本机筛选。</p>
@@ -139,6 +139,11 @@
     </div>
   </div>
 </dialog>
+<dialog id="archiveDialog" class="feature">
+  <h3>导入时的原文<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
+  <p>此处保留原始版式，工作台中的编辑不会改动这份存档。</p>
+  <div id="savedPaper" class="archivePaper"></div>
+</dialog>
 <dialog id="articleDialog" class="feature">
   <h3>读取推文与 JSON<button class="icon close" aria-label="关闭"><i data-icon="X"></i></button></h3>
   <div class="extOnly">
@@ -147,13 +152,17 @@
     <hr>
   </div>
   <div class="featureLine"><strong>从文件或剪贴板读取</strong><button class="text" id="articleChoose">选择 JSON / HTML</button></div>
-  <input type="file" hidden id="articleFile" accept=".json,.html,.htm">
+  <input type="file" hidden id="articleFile" multiple accept=".json,.html,.htm">
   <textarea id="articleRaw" rows="4" placeholder="粘贴文章 JSON、HTML 或从网页复制的图文" aria-label="文章内容"></textarea>
-  <div class="featureLine"><span id="articleKind">在本机处理，读取前不会替换当前稿。</span><button class="outline" id="articleParse">解析内容</button></div>
+  <div class="featureLine"><span id="articleKind">支持同时选择一批解压后的 JSON 分卷。</span><button class="outline" id="articleParse">解析内容</button></div>
+  <p id="articleBatch" hidden></p>
   <select id="articlePick" aria-label="选择文章" hidden></select>
   <div id="articleSummary" class="featureBox" hidden>
     <b id="articleTitle"></b><p id="articleStats"></p>
+    <div id="articlePaper" class="archivePaper" hidden></div>
     <div id="articleExcerpt"></div><p id="articleImages"></p>
+    <button id="articleRepair" class="outline" hidden>补齐本篇缺图</button>
+    <button id="articleStyle" class="text" hidden>只用模板</button>
     <label id="articleKeepRow" hidden><span><input type="checkbox" id="articleKeep"> 导入时沿用工作台当前模板</span></label>
     <div class="actions"><button id="articleSave" class="outline">下载文章 JSON</button><button id="articleApply" class="primary">导入工作台</button></div>
   </div>

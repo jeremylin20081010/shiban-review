@@ -263,7 +263,7 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 <table><tr><th>操作</th><th>结果</th></tr>
 <tr><td>下载文章 JSON</td><td>保留网页图片地址，不下载外链照片。地址可能过期，分享前请确认链接没有私人访问参数。</td></tr>
 <tr><td>导入工作台</td><td>按显示的站点申请图片访问权限，使用 HTTPS 获取外链图片并内嵌。若遇防盗链、跳转或权限不足，保留原稿。可以下载 JSON 更换图片地址后再试。</td></tr>
-<tr><td>导出 → 文章数据</td><td>保存当前标题、段落、图注范围、内嵌图片与版式。再次导入会生成独立新稿，原审稿链接不受影响。文件上限 128 MB，最多 3000 个内容块。</td></tr>
+<tr><td>导出 → 文章数据</td><td>保存当前标题、段落、图注范围、内嵌图片与版式。再次导入会生成独立新稿，原审稿链接不受影响。文件上限 288 MB，最多 3000 个内容块。</td></tr>
 <tr><td>导出 → 可编辑工程</td><td>要继续更新原审稿链接，请另存 .shiban 工程。反馈 JSON 只包含审稿记录，请从送审窗口导入。</td></tr></table>
 <div class="panel"><b>与网页版交换</b>基础文章使用 shiban.article v1。网页创作台可读基础内容和 AI 设计模板。原插件另存导语、信息栏、分隔线、图注数量和抓取的组件。经网页版再次导出可能丢失这些附加信息。</div>
 <p class="muted">文章 JSON 不含设置中的 API Key、管理口令或历史批注。原网页的复杂交互、动画和背景装饰可能无法随正文导入。需要复用组件外观时，可另用「抓取模板」。</p>
@@ -384,10 +384,10 @@ code{font:14px/1.6 Consolas,"Microsoft YaHei",monospace;color:#4a399e;background
 </ul>
 <h3>对照原文、保存和导入</h3>
 <ul>
-<li>从下拉框选文，切换「查看原文排版」与「查看可编辑版」。前者静态预览原文结构，后者展示拾版解析的内容。「只用模板」预览套版，「导入全文」可确认后作为新稿编辑。</li>
-<li>「单篇 JSON」可在「读取推文与 JSON」导入。「分篇 ZIP」每篇一份。「合集 JSON」按日期倒序，超过 128 MB 自动分卷。解压后用「打开已有合集」逐份读取 <code>collection-*.json</code>，<code>report.json</code> 是总报告。</li>
-<li><code>original.html</code> 保存移除脚本、表单等内容的微信正文 HTML，<code>original.appearance</code> 补充可提取的字体、边框和背景等样式。<code>original.images</code> 保存图片地址与可用数据，缺图标明原因。微信图床授权后单张上限 16 MB，每篇累计 48 MB。</li>
-<li><code>blocks</code>、<code>layout.paragraphs</code> 和 <code>layout.capture</code> 用于编辑和复用成功提取的样式与组件。原文存档独立保留，改稿再导出前留意文件也含原稿。静态预览不执行脚本，交互、复杂 SVG 和外部样式可能有差异。只处理有权使用的图文。</li>
+<li>从下拉框选文，切换「查看原文排版」与「查看可编辑版」。前者重建原文结构和支持的 SVG 动画，后者展示拾版解析的内容。「只用模板」预览套版，「导入全文」可确认后作为新稿编辑。</li>
+<li>「单篇 JSON」可在「读取推文与 JSON」导入。「分篇 ZIP」每篇一份。「合集 JSON」按日期倒序，以 128 MB 为目标分卷，单篇较大时独立成卷，最大 288 MB。解压后在「打开已有合集」或「读取推文与 JSON」中同时选择全部 <code>collection-*.json</code>。旧分卷也支持。可附带总报告 <code>report.json</code>，新版报告的 <code>index</code> 逐篇列出正文、缺图、视频或未取得的记录。</li>
+<li><code>original.html</code> 保存移除脚本、表单等内容的微信正文 HTML，<code>original.appearance</code> 补充可提取的字体、边框和背景等样式。<code>original.images</code> 保存图片地址与可用数据，缺图标明原因。单张上限 32 MB，每篇累计 192 MB。遇到仅保留地址的图片，在单篇导入预览点「补齐本篇缺图」，授权后仅读取所缺图床资源。切换文章前点「下载文章 JSON」另存。</li>
+<li><code>blocks</code>、<code>layout.paragraphs</code> 和 <code>layout.capture</code> 用于编辑和复用成功提取的样式与组件。原文存档独立保留，改稿再导出前留意文件也含原稿。导入工作台后点「查看原文」可对照存档。预览不执行脚本，交互、复杂 SVG 和外部样式可能有差异。只处理有权使用的图文。</li>
 </ul>
 </div><footer><a href="#start">拾版使用手册　/　返回目录</a></footer></section>
 <section class="page" id="flip">

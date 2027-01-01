@@ -71,27 +71,61 @@ const WxArchive=(()=>{
     if(refs.size>1000)throw Error("原图数量过多");
     return [...refs];
   }
+  // Verify the file itself: CDNs sometimes return octet-stream or an HTML
+  // error page with a 200. Never turn external SVG/XML into an image URL.
+  function bitmap(raw){
+    const sig=(...bytes)=>bytes.every((b,i)=>raw[i]===b);
+    const label=String.fromCharCode(...raw.subarray(0,32));
+    if(sig(255,216,255))return "jpeg";
+    if(sig(137,80,78,71,13,10,26,10))return "png";
+    if(/^GIF8[79]a/.test(label))return "gif";
+    if(label.startsWith("RIFF")&&label.slice(8,12)==="WEBP")return "webp";
+    if(label.slice(4,8)==="ftyp"&&/avi[fs]/.test(label.slice(8)))return "avif";
+    if(label.startsWith("BM")&&raw.length>=26)return "bmp";
+    return "";
+  }
+  const imageBudget=192*MB,singleImage=32*MB;
   async function download(src,signal,remaining){
+    const limit=Math.min(remaining,singleImage);
+    const over=()=>Error(limit<singleImage?"超出本篇图片容量":"单张超过 32 MB");
     const res=await fetch(src,{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
-      signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
-    const mime=res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if(!res.ok||!/^image\/(jpeg|png|gif|webp|bmp|avif)$/.test(mime)||+res.headers.get("content-length")>remaining)throw Error();
+      signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+    if(!res.ok||!res.body)throw Error("图床 HTTP "+res.status);
+    if(+res.headers.get("content-length")>limit){await res.body.cancel();throw over()}
     const parts=[],reader=res.body.getReader();
     let bytes=0;
     for(;;){
       const {done,value}=await reader.read();if(done)break;
-      if((bytes+=value.byteLength)>remaining){await reader.cancel();throw Error()}
+      if((bytes+=value.byteLength)>limit){await reader.cancel();throw over()}
       parts.push(value);
     }
-    if(!bytes)throw Error();
-    // Keep chunks aligned to groups of three bytes. This preserves animated
-    // formats and avoids a second asynchronous Blob read for every image.
     const raw=new Uint8Array(bytes);
     let offset=0;
     for(const part of parts){raw.set(part,offset);offset+=part.length}
-    let dataUrl="data:"+mime+";base64,";
+    const type=bitmap(raw);
+    if(!type)throw Error("未返回支持的位图");
+    let dataUrl="data:image/"+type+";base64,";
     for(let i=0;i<raw.length;i+=24576)dataUrl+=btoa(String.fromCharCode(...raw.subarray(i,i+24576)));
     return {dataUrl,bytes};
+  }
+  async function fill(images,signal,allowed,progress=()=>{}){
+    const missing=images.filter(x=>!x.dataUrl);
+    let remaining=imageBudget-images.reduce((n,x)=>n+Math.ceil((x.dataUrl?.length||0)*0.75),0);
+    for(const [i,entry] of missing.entries()){
+      signal.throwIfAborted();
+      progress(i+1,missing.length);
+      if(!cdn(new URL(entry.src)))entry.reason="非微信或秀米图床";
+      else if(!allowed)entry.reason="未授权图床";
+      else if(remaining<=0)entry.reason="超出本篇图片容量";
+      else try{
+        const image=await download(entry.src,signal,remaining);
+        remaining-=image.bytes;entry.dataUrl=image.dataUrl;delete entry.reason;
+      }catch(e){
+        signal.throwIfAborted();
+        entry.reason=/^(图床 HTTP \d{3}|超出本篇图片容量|单张超过 32 MB|未返回支持的位图)$/.test(e.message)?e.message:"图片读取失败或超时";
+      }
+    }
+    signal.throwIfAborted();
   }
   // Class-dependent declarations are stored as data, not a stylesheet.
   // Only static properties are eligible. Remote images still pass through
@@ -133,22 +167,8 @@ const WxArchive=(()=>{
   async function capture(html,signal,allowed=true,computed){
     const root=parse(html),images=[],appearance=appearanceData(computed);
     applyAppearance(root,appearance);
-    let remaining=48*MB;
-    for(const src of references(root)){
-      signal.throwIfAborted();
-      const entry={src};
-      if(!cdn(new URL(src)))entry.reason="非微信图床";
-      else if(!allowed)entry.reason="未授权图床";
-      else if(!remaining)entry.reason="超出容量";
-      else{
-        try{
-          const image=await download(src,signal,Math.min(remaining,16*MB));
-          remaining-=image.bytes;entry.dataUrl=image.dataUrl;
-        }catch{signal.throwIfAborted();entry.reason="读取失败或图片过大"}
-      }
-      images.push(entry);
-    }
-    signal.throwIfAborted();
+    for(const src of references(root))images.push({src});
+    await fill(images,signal,allowed);
     return {html,images,...(appearance.length?{appearance}:{})};
   }
   function validate(input){
@@ -165,22 +185,60 @@ const WxArchive=(()=>{
     const appearance=appearanceData(input.appearance);
     return {html:input.html,images,...(appearance.length?{appearance}:{})};
   }
+  async function repair(input,signal,progress){
+    const original=validate(input);
+    await fill(original.images,signal,true,progress);
+    return original;
+  }
   const map=original=>new Map(original.images.filter(i=>i.dataUrl).map(i=>[i.src,i.dataUrl]));
   function summary(original){
     const missing=original.images.filter(x=>!x.dataUrl).length;
-    return "原文 HTML · 已内嵌 "+(original.images.length-missing)+"/"+original.images.length+" 张外部图片"+(missing?"（其余仅保留地址）":"");
+    const count=(original.html.match(/<svg\b/gi)||[]).length;
+    return "原文 HTML"+(count?" · "+count+" 个 SVG":"")+" · 已内嵌 "+(original.images.length-missing)+"/"+original.images.length+" 张外部图片"+(missing?"（其余仅保留地址）":"");
   }
   // No source attributes, links, scripts or untrusted stylesheets are mounted.
   // Bound the static reconstruction to a shadow root and use only local bitmaps.
   const tags=new Set("section article div p h1 h2 h3 h4 h5 h6 span strong b i em s del ins mark u sub sup small font label br hr blockquote pre code ol ul li figure figcaption table thead tbody tr td th img center".split(" "));
-  const svgTags=new Set("svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop text tspan image".split(" "));
-  const permitted=/^(?:background(?:-color|-size|-position(?:-x|-y)?|-repeat)?|padding(?:-\w+)?|margin(?:-\w+)?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|font(?:-[a-z-]+)?|text-decoration-line|color|display|flex(?:-[a-z-]+)?|justify-content|align-(?:items|self)|gap|letter-spacing|line-height|text-(?:align|indent|decoration|shadow)|white-space|vertical-align|writing-mode|(?:max-|min-)?(?:width|height)|opacity|overflow(?:-[xy])?|word-break|transform|transform-origin|object-fit|aspect-ratio)$/;
-  function build(original,host){
+  const svgTags=new Set("svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop text tspan image foreignObject clipPath mask pattern".split(" "));
+  const permitted=/^(?:background(?:-color|-size|-position(?:-x|-y)?|-repeat)?|padding(?:-\w+)?|margin(?:-\w+)?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|font(?:-[a-z-]+)?|text-decoration-line|color|display|flex(?:-[a-z-]+)?|justify-content|align-(?:items|self)|gap|letter-spacing|line-height|text-(?:align|indent|decoration|shadow)|white-space|vertical-align|writing-mode|(?:max-|min-)?(?:width|height)|opacity|overflow(?:-[xy])?|word-break|transform|transform-origin|object-fit|aspect-ratio|flex-flow|z-index|float|clear|isolation|word-spacing|overflow-wrap|max-inline-size|text-transform|text-decoration-(?:color|style|thickness)|break-inside|transform-style|fill(?:-rule|-opacity)?|stroke(?:-width|-linecap|-linejoin|-opacity|-dasharray|-dashoffset|-miterlimit)?)$/;
+  // Restrict motion to numeric changes on the immediate SVG parent. No
+  // href targets, URL values, events, scripts or arbitrary attributes.
+  function motion(e,parent){
+    if(parent.namespaceURI!=="http://www.w3.org/2000/svg")return;
+    const tag=e.localName,name=e.getAttribute("attributeName"),type=e.getAttribute("type");
+    const transform=tag==="animateTransform",visible=tag==="set"&&name==="visibility";
+    if(transform?name!=="transform"||!/^(scale|translate|rotate|skewX|skewY)$/.test(type):
+      !visible&&(tag!=="animate"||!/^(opacity|x|y|width|height)$/.test(name)))return;
+    const anim=document.createElementNS(parent.namespaceURI,tag);
+    anim.setAttribute("attributeName",name);
+    if(transform)anim.setAttribute("type",type);
+    const grammar={
+      begin:/^(?:click(?:\s*\+\s*\d+(?:\.\d+)?m?s?)?|-?\d+(?:\.\d+)?m?s?)$/,
+      dur:/^\d+(?:\.\d+)?m?s?$/,repeatCount:/^(?:indefinite|\d{1,4})$/,
+      fill:/^(?:freeze|remove)$/,restart:/^(?:never|always|whenNotActive)$/,
+      calcMode:/^(?:spline|linear|discrete|paced)$/,keyTimes:/^[0-9.,;\s]+$/,keySplines:/^[0-9.,;\s]+$/
+    };
+    for(const [k,rule] of Object.entries(grammar)){
+      const v=e.getAttribute(k)?.trim();
+      if(!v)continue;
+      if(v.length>4096||!rule.test(v))return;
+      anim.setAttribute(k,v);
+    }
+    for(const key of ["to","from","values","by"]){
+      const v=e.getAttribute(key)?.trim();
+      if(!v)continue;
+      if(v.length>4096||(visible?!/^(hidden|visible)$/.test(v):!/^[0-9.\-+%,;\s]+$/.test(v)))return;
+      anim.setAttribute(key,v);
+    }
+    if(anim.hasAttribute("to")||anim.hasAttribute("values")||anim.hasAttribute("by"))parent.append(anim);
+  }
+  function build(original,host,{animate=true}={}){
     const source=parse(original.html),assets=map(original);
     applyAppearance(source,appearanceData(original.appearance));
     const root=document.createElement("article");
     const shadow=host.attachShadow({mode:"closed"});
     const localIds=new Map();
+    let animations=0;
     const localId=name=>{if(!localIds.has(name))localIds.set(name,"paint"+localIds.size);return localIds.get(name)};
     root.style.cssText="all:initial;display:block;overflow-wrap:anywhere;font:16px/1.6 sans-serif;color:#333";
     const asset=ref=>/^data:image\//i.test(ref)?ShibanArticle.imageSrc(ref):assets.get(address(ref));
@@ -189,25 +247,31 @@ const WxArchive=(()=>{
       if(e.nodeType===3){parent.append(document.createTextNode(e.data));return}
       if(e.nodeType!==1||e.matches("script,style,noscript,iframe,template,object,embed,link,meta,form,input,button,video,audio,canvas"))return;
       const tag=e.localName,svg=e.namespaceURI==="http://www.w3.org/2000/svg";
-      if(svg&&!svgTags.has(tag))return;
-      const img=tag==="img"||tag==="mp-common-image";
+      if(svg&&!svgTags.has(tag)){
+        if(animate&&["animate","set","animateTransform"].includes(tag)&&++animations<=1200)motion(e,parent);
+        return;
+      }
+      const img=tag==="img"||tag==="mp-common-image"||tag==="mp-common-latex";
       const el=svg?document.createElementNS(e.namespaceURI,tag):document.createElement(img?"img":tags.has(tag)?tag:"span");
       if(svg)for(const a of e.attributes){
         if(a.name==="id"&&/^[\w.-]{1,96}$/.test(a.value))el.id=localId(a.value);
         const paint=/^url\(#([\w.-]{1,96})\)$/.exec(a.value);
-        if(paint&&/^(fill|stroke)$/.test(a.name))el.setAttribute(a.name,"url(#"+localId(paint[1])+")");
-        if(/^(?:d|viewBox|x[12]?|y[12]?|cx|cy|r[xy]?|width|height|points|opacity|stroke-width|fill|stroke|transform|offset|stop-color)$/.test(a.name)&&
+        if(paint&&/^(fill|stroke|clip-path|mask)$/.test(a.name))el.setAttribute(a.name,"url(#"+localId(paint[1])+")");
+        if(/^(?:d|viewBox|x[12]?|y[12]?|cx|cy|r[xy]?|width|height|points|opacity|fill-rule|fill-opacity|stroke-opacity|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|preserveAspectRatio|gradientUnits|gradientTransform|fill|stroke|transform|offset|stop-color|stop-opacity)$/.test(a.name)&&
           /^[a-z0-9.,%+ #()-]+$/i.test(a.value)&&!/url/i.test(a.value))el.setAttribute(a.name,a.value);
       }
       for(const k of e.style||[]){
         const v=e.style.getPropertyValue(k);
-        if(permitted.test(k)&&!/[\\@]|url|image|var\(|attr\(|paint\(|element\(/i.test(v))el.style.setProperty(k,v);
+        const paint=svg&&/^url\(["']?#([\w.-]{1,96})["']?\)$/.exec(v);
+        if(paint&&/^(fill|stroke|clip-path|mask)$/.test(k))el.style.setProperty(k,"url(#"+localId(paint[1])+")");
+        else if(permitted.test(k)&&!/[\\@]|url|image|var\(|attr\(|paint\(|element\(/i.test(v))el.style.setProperty(k,v);
       }
       const lazy=e.getAttribute('data-bgsrc')||e.getAttribute('data-background-image')||e.getAttribute('data-background');
       const bg=e.style?.backgroundImage||(lazy&&(/^url\(/i.test(lazy)?lazy:'url("'+lazy+'")'));
       if(bg){
         const m=/^url\(["']?([^"')]+)["']?\)$/.exec(bg);
         const data=m&&asset(m[1]);
+        if(!animate&&m&&svg&&address(m[1]))el.dataset.frameSrc=address(m[1]);
         if(data)el.style.backgroundImage='url("'+data+'")';
         else if(/^(?:linear|radial)-gradient\([a-z0-9.,% #()-]+\)$/i.test(bg))el.style.backgroundImage=bg;
       }
@@ -221,7 +285,10 @@ const WxArchive=(()=>{
           else el.alt||="〔原图未内嵌〕";
           const src=address(ref);
           if(src)el.dataset.src=src;
-        }else if(data)el.setAttribute("href",data);
+        }else{
+          if(data)el.setAttribute("href",data);
+          if(!animate&&address(ref))el.dataset.frameSrc=address(ref);
+        }
       }else for(const c of e.childNodes)copy(c,el,depth+1);
       parent.append(el);
     }
@@ -233,7 +300,7 @@ const WxArchive=(()=>{
   async function measure(original){
     const host=document.createElement("div");
     host.style.cssText="position:fixed;left:-10000px;top:0;width:375px;pointer-events:none;contain:layout paint";
-    const root=build(original,host);
+    const root=build(original,host,{animate:false});
     document.body.append(host);
     try{
       const photos=[...root.querySelectorAll("img[src]")];
@@ -244,11 +311,29 @@ const WxArchive=(()=>{
             new Promise(resolve=>{timer=setTimeout(resolve,1800)})]);
         }finally{clearTimeout(timer)}
       }
-      const reading=readProofPage("article",root);
       let layout;
       try{layout=await measurePage(root,templateRules,"auto")}catch{}
+      // The text reader ignores SVG decoration. Expand photo frames only in
+      // this disposable measurement DOM, after capturing the actual template.
+      for(const svg of root.querySelectorAll("svg")){
+        if(!root.contains(svg)||svg.parentElement?.closest("svg"))continue;
+        const group=document.createElement("section"),seen=new Set();
+        for(const node of [svg,...svg.querySelectorAll("[data-frame-src],foreignObject")]){
+          if(node.localName==="foreignObject"){
+            for(const child of [...node.children])if(child.namespaceURI==="http://www.w3.org/1999/xhtml")group.append(child);
+            continue;
+          }
+          const src=node.dataset.frameSrc;
+          if(!src||seen.has(src)||!cdn(new URL(src)))continue;
+          seen.add(src);
+          const photo=document.createElement("img");
+          photo.dataset.src=src;photo.style.width="100%";group.append(photo);
+        }
+        if(group.childNodes.length)svg.replaceWith(group);
+      }
+      const reading=readProofPage("article",root);
       return {reading,layout};
     }finally{host.remove()}
   }
-  return {capture,measure,build,validate,map,address,summary,hosts,articleLinks};
+  return {capture,repair,measure,build,validate,map,address,summary,hosts,articleLinks};
 })();

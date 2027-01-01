@@ -153,7 +153,7 @@ const WxLibrary=(()=>{
       accepted.add(key);results.push({...value,source});
     }
     function fail(item,reason){
-      errors.push({account:item.account,title:item.title,date:item.date,url:link(item.url),reason});
+      errors.push({account:item.account,title:item.title,date:item.date,url:link(item.url),reason,...(item.kind==="video"?{kind:"video"}:{})});
     }
     function summary(){
       return {period,success:results.length,outside,duplicates,pending:todo.length,errors:[...errors],notes:[...notes]};
@@ -169,7 +169,18 @@ const WxLibrary=(()=>{
     const unfinishedAccounts=job.pages.map(a=>a.name);
     if(job.reader)unfinishedAccounts.push(...job.reader.accounts.slice(job.reader.next).map(a=>a.name));
     if(job.timeline&&!job.done)unfinishedAccounts.push(...job.timeline.accounts.slice(job.timeline.next).map(t=>t.name||"当前微信页面"));
-    return {...job.queue.summary(),history:job.history||[],archive,unfinishedAccounts,
+    const summary=job.queue.summary();
+    // Include unavailable rows without presenting them as usable articles.
+    const index=articles.map(({title,source,original,layout})=>{
+      const images=original?.images||[],missing=images.filter(im=>!im.dataUrl).length;
+      return {title,account:source.account,date:source.date,url:link(source.url),
+        status:!original?.html||missing?"partial":"ok",images:images.length,missing,
+        svg:(original?.html?.match(/<svg\b/gi)||[]).length,template:!!layout?.capture?.tree};
+    });
+    for(const e of summary.errors)index.push({...e,status:e.kind==="video"?"video":"missing"});
+    for(const item of job.queue.todo||[])index.push({account:item.account,title:item.title,date:item.date,url:link(item.url),status:"pending"});
+    index.sort((a,b)=>String(b.date||"").localeCompare(a.date||""));
+    return {...summary,history:job.history||[],archive,unfinishedAccounts,index,
       overview:overview(job.queue.results)};
   }
   function collection(job){

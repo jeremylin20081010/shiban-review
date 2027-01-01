@@ -180,6 +180,38 @@ async function fixture(makeWriter){
       const staticPage=WxArchive.build(imported.original,document.createElement("section"));
       check([...staticPage.querySelectorAll("p")].some(node=>node.textContent.includes("摄影")&&node.style.fontSize==="13px"),"WeRead stylesheet");
       check(staticPage.querySelector("img")?.src.startsWith("data:")&&[...staticPage.querySelectorAll("section")].some(node=>node.style.backgroundImage.includes("data:image")),"WeRead embedded assets");
+      // A publisher photo carousel uses foreignObject -> SVG backgrounds.
+      // Preserve the safe motion and paint, but never execute an event,
+      // mutate href or resolve an external SVG resource in the live DOM.
+      const carousel='<svg viewBox="0 0 400 300"><g><animateTransform attributeName="transform" type="translate" begin="-2s" dur="4s" values="0 0; 10 10"/>'+
+        '<set attributeName="href" to="https://outside.invalid/never"/><path style="fill:#cc0000;stroke-width:2" d="M1 1L9 9"/>'+
+        '<foreignObject width="100%" height="100%"><svg viewBox="0 0 400 300" style="background-image:url('+bg+');width:100%"></svg></foreignObject>'+
+        '<foreignObject width="100%" height="100%"><section><span>图说现场</span><img data-src="'+src+'" onerror="window.didExecute=true">'+
+        '<iframe src="https://outside.invalid"></iframe></section></foreignObject></g></svg>';
+      const archive=await WxArchive.capture('<div id="js_content">'+carousel+'</div>',new AbortController().signal);
+      const body=WxArchive.build(archive,document.createElement("div"));
+      check(body.querySelectorAll("foreignObject").length===2&&body.querySelector("foreignObject svg").style.backgroundImage.includes("data:image")
+        &&body.querySelector("path").style.fill&&body.querySelector("animateTransform"),"SVG photo layers or paint lost");
+      check(!body.querySelector("iframe,set,[onerror]")&&!window.didExecute&&body.querySelector("img").src.startsWith("data:"),"unsafe SVG child");
+      const editor=await WxArchive.measure(archive);
+      check(editor.reading?.assets.some(a=>a.src===bg)&&editor.reading.rows.some(r=>r.text.includes("图说现场")),"SVG editable view");
+      const missing={...archive,images:archive.images.map((x,i)=>i?x:{src:x.src,reason:"failed"})};
+      const oldCount=seen.length;
+      const fixed=await WxArchive.repair(missing,new AbortController().signal);
+      check(fixed.images.every(im=>im.dataUrl)&&!missing.images[0].dataUrl&&seen.length===oldCount+1,"targeted image repair");
+      const capturePhoto=async html=>{
+        const batch=WxRead.start(q.summary().period,[{name:account,id}]);
+        await WxBrowser.collect(item,batch.queue,new AbortController().signal,true,{body:async()=>html});
+        return batch.queue.results[0];
+      };
+      const photos=await capturePhoto('<script>window.appmsg_type="9";window.msg_title=window.title="'+title+'";window.desc="图集说明";'+
+        'window.cgiDataNew={picture_page_info_list:[{cdn_url:"'+src+'"},{cdn_url:"'+bg+'"}]};window.didExecute=true</script>');
+      check(photos.original.images.length===2&&photos.original.html.includes("图集说明")&&!photos.original.html.includes("script"),"photo message");
+      const vector=await capturePhoto('<h1 id="activity-name">'+title+'</h1><section id="js_content"><svg><circle r="10"/></svg></section>');
+      check(vector.original.html.includes("circle"),"vector-only source lost");
+      let empty=false;
+      try{await capturePhoto('<h1 id="activity-name">'+title+'</h1><section id="js_content"><p><br></p></section>')}catch(e){empty=e.kind==="missing"}
+      check(empty,"empty shell counted as a successful article");
       const noLink=page.replace(/<meta property="og:url"[^>]+>/,"");
       await collectPage(noLink);
       check(WxBrowser.reopen(await WxBrowser.collectionFiles(trial).files[0].text()).queue.results.some(v=>v.source.temporary),"WeRead temporary URL");
@@ -228,6 +260,23 @@ async function fixture(makeWriter){
       check(!$("wxSearch").disabled,"dialog stayed busy");
     };
     try{
+      const all=[],counts=[3,4,4,7,5,2,3];
+      let serial=0;
+      for(const [k,n] of counts.entries()){
+        const articles=Array.from({length:n},()=>{
+          const i=++serial;
+          return {...q.results[0],title:"稿件"+i,source:{...q.results[0].source,date:"2026-01-10",url:"https://mp.weixin.qq.com/s/sample"+i}};
+        });
+        const report={period:q.summary().period,part:k+1,total:28,success:n};
+        all.push(new File([JSON.stringify({schema:"shiban.collection",version:1,articles,report})],"collection-"+(k+1)+".json"));
+      }
+      const report=new File([JSON.stringify({period:q.summary().period,success:28,errors:[{reason:"单篇缺失"}]})],"report.json");
+      await ArticlePanel.openFiles([report,...all.reverse()]);
+      check($("articlePick").options.length===28&&$("articleBatch").textContent.includes("28 / 28")&&
+        $("articleTitle").textContent==="稿件1"&&!$("articlePaper").hidden,"split JSON picker "+$("articleMessage").textContent);
+      $("articlePick").value="27";await $("articlePick").onchange();
+      check($("articleTitle").textContent==="稿件28"&&$("articlePaper").childElementCount===1&&doc===before,"wrong final article");
+      $("articleDialog").close();await new Promise(resolve=>originalTimer(resolve,30));
       $("wxOpen").click();check(!$("wxDesktop")&&!$("wxWeb"),"legacy UI still visible");
       $("wxLocal").click();await idle();$("wxKeyword").value="校园";
       $("wxSearch").click();await idle();

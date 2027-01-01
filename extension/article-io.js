@@ -3,7 +3,7 @@
 // The portable fields are shared with the web studio. The optional layout and
 // per-block hints preserve richer native roles, template components and edits.
 const ArticleIO=(()=>{
-  const A=ShibanArticle,limit=128*1024*1024;
+  const A=ShibanArticle,limit=128*1024*1024,maxFile=288*1024*1024;
   const portable={title:"heading",intro:"paragraph",meta:"paragraph",body:"paragraph",rule:"paragraph"};
   const builtinId=id=>builtin.some(t=>t.id===id)?id:"auto";
   const allowedAlign=a=>["center","right","left","justify"].includes(a)?a:"";
@@ -143,13 +143,13 @@ const ArticleIO=(()=>{
       theme:article.template?{design:article.template}:layout?.capture};
   }
   function parse(raw,mode="auto"){
-    if(typeof raw!=="string"||raw.length>limit)throw Error("请使用 128 MB 以内的文章。");
+    if(typeof raw!=="string"||raw.length>maxFile)throw Error("请使用 288 MB 以内的文章。");
     const value=mode==="json"||mode==="auto"&&/^[\s\uFEFF]*[{\[]/.test(raw)?A.parseJSON(raw):A.ingest(raw,mode);
     if(value?.schema==="shiban.template")return {template:A.validateTheme(value)};
     const list=value?.news_item??value?.content?.news_item??value?.articles;
     if(value?.schema==="shiban.collection"){
       if(value.version!==1||!Array.isArray(value.articles)||!value.articles.length)throw Error("该合集没有可导入的文章或版本不受支持。");
-      return value.articles.length===1?{value:value.articles[0]}:{list:value.articles};
+      return value.articles.length===1?{value:value.articles[0],report:value.report}:{list:value.articles,report:value.report};
     }
     if(Array.isArray(list)&&list.length>1)return {list};
     return {value};
@@ -202,8 +202,8 @@ const ArticleIO=(()=>{
   }
   function file(value){
     const blob=new Blob([JSON.stringify(value,null,2)],{type:"application/json;charset=utf-8"});
-    if(blob.size>limit)throw Error("JSON 超过 128 MB，请先压缩图片或导出拾版工程。");
+    if(blob.size>maxFile)throw Error("JSON 超过 288 MB，请先压缩图片或导出拾版工程。");
     return blob;
   }
-  return {pack,decode,parse,fromPage,remoteImages,origins,embed,file,limit};
+  return {pack,decode,parse,fromPage,remoteImages,origins,embed,file,limit,maxFile,paragraphDetails};
 })();

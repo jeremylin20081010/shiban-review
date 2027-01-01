@@ -186,6 +186,7 @@ const WxRead=(()=>{
     if(code===-2042||issue==="access")fail("access","微信读书未授予本次访问权限。");
     if(code===-2010||code===-2012||issue==="login"||status===401)fail("login",login);
     if(status===403)fail("access","微信读书拒绝了本次请求。");
+    if(action==="body"&&[404,410].includes(status))throw Object.assign(Error("此篇正文已不可用"),{kind:"missing"});
     if(code)fail("service","微信读书返回异常，请按上方服务码排查。");
     if(issue==="changed")fail("changed","所选阅读页已变化，请等页面加载后继续。");
     if(issue==="timeout")fail("network","微信读书响应超时，请稍后继续。");
@@ -321,7 +322,10 @@ const WxRead=(()=>{
           failed=0;
         }catch(e){
           if(signal.aborted||e.pause)throw e;
-          if(++failed>=3)throw pause("连续读取失败，已保留当前篇，请检查微信读书后继续。");
+          if(e.kind==="video"||e.kind==="missing"){
+            failed=0;
+            if(e.kind==="video")item.kind="video";
+          }else if(++failed>=3)throw pause("连续读取失败，已保留当前篇，请检查微信读书后继续。");
           q.fail(item,/^[\u3400-\u9fff，。、（）\s]{1,120}$/.test(e.message)?e.message:"图文读取失败，请核对原文");
           report.failed++;
         }

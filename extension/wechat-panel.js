@@ -47,7 +47,8 @@
     const templates=job.queue.results.filter(a=>a.layout?.capture?.tree).length;
     const archived=job.queue.results.filter(a=>a.original?.html).length;
     const failure=s.errors.length?"\n最近失败 · "+s.errors.at(-1).reason:"";
-    return "成功 "+s.success+" 篇 · 来自缓存 "+(job.reused||0)+" 篇 · 含原文 HTML "+archived+" 篇 · 含组件模板 "+templates+" 篇"+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查"+failure;
+    const within=job.reader?job.history.reduce((n,h)=>n+(h.inRange||0),0):0;
+    return (within?"范围内 "+within+" 篇 · ":"")+"成功 "+s.success+" 篇 · 来自缓存 "+(job.reused||0)+" 篇 · 含原文 HTML "+archived+" 篇 · 含组件模板 "+templates+" 篇"+" · 范围外 "+s.outside+" · 重复 "+s.duplicates+" · 失败 "+s.errors.length+"\n待读 "+s.pending+" 篇 · 还有 "+pages+" 个账号待查"+failure;
   }
   function refresh(msg="",bad=false){
     const items=job?.queue.results||[];
@@ -234,7 +235,7 @@
   }
   function resetJob(next){
     $("wxReplaceRow").hidden=true;$("wxReplace").checked=false;
-    job=next;shown=0;originalView=!!next.reader;select.replaceChildren();
+    job=next;shown=0;originalView=!!next.reader||next.queue.results.some(a=>a.original?.html);select.replaceChildren();
     $("wxView").hidden=true;$("wxPreview").replaceChildren();$("wxStats").textContent="";
     controls();refresh("正在准备文章…");
   }
@@ -339,13 +340,15 @@
   },true));
   on("wxReopen",()=>$("wxFile").click());
   $("wxFile").onchange=()=>{
-    const file=$("wxFile").files[0];$("wxFile").value="";if(!file)return;
+    const files=Array.from($("wxFile").files),file=files[0];$("wxFile").value="";if(!file)return;
+    if(files.length>1){dlg.close();return ArticlePanel.openFiles(files)}
+    if(/^report\.json$/i.test(file.name)){notice("report.json 是统计报告，请同时选中解压后的 collection-*.json 分卷。",true);return}
     action(async signal=>{
-      if(file.size>ArticleIO.limit)throw Error("请使用不超过 128 MB 的合集。");
+      if(file.size>ArticleIO.maxFile)throw Error("请选择不超过 288 MB 的分卷。");
       if(job&&(job.queue.results.length||!job.done)&&!confirm("打开合集会替换本批结果，继续吗？"))return;
       const raw=await file.text();signal.throwIfAborted();
       const loaded=B.reopen(raw);
-      resetJob(loaded);refresh("已载入本机合集，当前稿保持不变。");
+      resetJob(loaded);refresh(loaded.volume+" · 当前稿保持不变。");
     });
   };
   on("wxOpen",()=>{
@@ -374,7 +377,7 @@
     const blob=await archive.generateAsync({type:"blob"});
     signal.throwIfAborted();
     download(blob,fileName()+"-分卷.zip");
-    notice("合集较大，已分成 "+files.length+" 份 JSON。解压后可逐份打开，每篇文章与图片保持在同一份文件中。");
+    refresh("已导出 "+job.queue.results.length+" 篇，共 "+files.length+" 卷。解压后同时选中所有 collection-*.json 打开整批。");
   }));
   on("wxSingle",()=>single(selected(),selected().title.slice(0,60)||"微信文章"));
   on("wxZip",()=>action(async signal=>{

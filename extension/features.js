@@ -91,14 +91,16 @@ const DesignPanel=(()=>{
 
 const ArticlePanel=(()=>{
   const dlg=$("articleDialog"),status=$("articleMessage"),raw=$("articleRaw");
-  let selection=null,project=null,rich="",job=null,multi=[];
-  const controls=["articleRead","articleParse","articleChoose","articleApply","articleSave","articlePick","articleRaw","articleSource"];
+  let selection=null,project=null,rich="",job=null,multi=[],volumes=null;
+  const controls=["articleRead","articleParse","articleChoose","articleApply","articleSave","articlePick","articleRaw","articleSource","articleRepair","articleStyle"];
   function clear(){
-    project=selection=null;multi=[];status.textContent="";
+    project=selection=volumes=null;multi=[];status.textContent="";
+    $("articleBatch").hidden=true;$("articlePick").replaceChildren();
+    $("articlePaper").replaceChildren();$("articlePaper").hidden=true;
     $("articleSummary").hidden=$("articlePick").hidden=true;
   }
   function start(){
-    clear();raw.value=rich="";$("articleKind").textContent="仅在本机解析，确认后才会导入。";
+    clear();raw.value=rich="";$("articleKind").textContent="支持同时选择一批解压后的 JSON 分卷。";
     if(!dlg.open)show("articleDialog");
     if(ext)loadTabs("articleSource").catch(()=>{if(dlg.open)status.textContent="网页列表读取失败，可粘贴或导入文件。"});
   }
@@ -116,6 +118,19 @@ const ArticlePanel=(()=>{
   dlg.addEventListener("close",()=>{
     job?.abort();job=null;lock(false);clear();raw.value=rich="";$("articleExcerpt").textContent="";
   });
+  function previewArchive(box,original){
+    box.replaceChildren();box.hidden=!original;
+    if(!original)return;
+    const host=document.createElement("div");
+    WxArchive.build(original,host);
+    box.append(host);box.scrollTop=0;
+  }
+  on("savedOriginal",()=>{
+    if(!doc.original)return;
+    try{previewArchive($("savedPaper"),doc.original);show("archiveDialog")}
+    catch{message("当前原文过于复杂，无法安全显示，原始存档仍在。")}
+  });
+  $("archiveDialog").addEventListener("close",()=>$("savedPaper").replaceChildren());
   function stage(input){
     const p=ArticleIO.decode(input);
     const d=p.doc,n=d.blocks.filter(b=>b.type==="image").length,links=ArticleIO.remoteImages(d);
@@ -126,6 +141,15 @@ const ArticlePanel=(()=>{
     }
     const t=p.theme?.design?Design.make(p.theme.design):p.theme?.styles&&isColor(p.theme.color)?p.theme:null;
     const value=ArticleIO.pack(d,t);
+    if(value.original&&input?.source){
+      const source=input.source,date=WxLibrary.day(source.date),url=WxLibrary.link(source.url);
+      if(date&&typeof source.account==="string"&&(url||source.temporary===true))
+        value.source={date,url,account:source.account.slice(0,128),...(!url?{temporary:true}:{})};
+    }
+    try{previewArchive($("articlePaper"),value.original)}
+    catch{$("articlePaper").hidden=true;info+=" 原文过于复杂，暂显示可编辑内容。"}
+    $("articleStyle").hidden=!value.layout?.capture;
+    $("articleRepair").hidden=!value.original?.images.some(im=>!im.dataUrl);
     const book=FlipPages.isAlbum(d.blocks);
     const title=d.blocks.find(b=>b.type==="title")?.text||(book?d.blocks[0].alt||"互动相册":"未命名图文");
     $("articleTitle").textContent=title;
@@ -138,9 +162,9 @@ const ArticlePanel=(()=>{
       if(flips.enabled.length)$("articleStats").textContent+=" · "+flips.enabled.length+" 组 SVG 点击翻页";
       if(flips.issues.length)info+=" 有 "+flips.issues.length+" 处配对需检查，将保留原图。";
     }
-    $("articleExcerpt").textContent=d.blocks.slice(0,9).map((b,i)=>book?
+    $("articleExcerpt").textContent=d.blocks.map((b,i)=>book?
       String(i+1).padStart(2,"0")+"　"+(b.alt||b.name||"图片"):
-      b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text.slice(0,90)).join("\n");
+      b.type==="image"?"〔图片〕":"〔"+roles[b.type]+"〕 "+b.text).join("\n");
     $("articleImages").textContent=[value.original?WxArchive.summary(value.original)+"。原文存档会随稿件 JSON 一起导出。":"",info].filter(Boolean).join("\n");
     $("articleKeepRow").hidden=doc.theme==="auto"&&!Object.keys(doc.options).length;
     $("articleKeep").checked=!$("articleKeepRow").hidden&&!t&&d.theme==="auto"&&!Object.keys(d.options).length;
@@ -151,6 +175,10 @@ const ArticlePanel=(()=>{
     clear();
     const parsed=ArticleIO.parse(text,mode);
     if(parsed.template){dlg.close();DesignPanel.open(parsed.template);return}
+    if(parsed.report){
+      $("articleBatch").textContent=WxBrowser.volumeText(parsed.report,parsed.list?.length||1);
+      $("articleBatch").hidden=false;
+    }
     if(parsed.list){
       multi=parsed.list;
       $("articlePick").replaceChildren(...multi.map((item,i)=>new Option((i+1)+" · "+String(item?.title||"未命名推文").slice(0,90),String(i))));
@@ -158,12 +186,31 @@ const ArticlePanel=(()=>{
     }
     stage(parsed.value);
   }
+  async function openFiles(files){
+    if(files.length<=1)return openFile(files[0]);
+    if(!dlg.open)start();
+    await task(async signal=>{
+      clear();raw.value=rich="";
+      const batch=await WxBrowser.openVolumes(files,signal,(i,n)=>{
+        $("articleKind").textContent="正在核对分卷 "+i+" / "+n+" …";
+      });
+      signal.throwIfAborted();
+      volumes=batch;
+      $("articleKind").textContent="按需载入选中文章所在的分卷。";
+      $("articleBatch").textContent=batch.label;$("articleBatch").hidden=false;
+      const picker=$("articlePick");
+      picker.replaceChildren(...batch.entries.map((item,i)=>new Option((i+1)+" · "+item.date+" · "+item.title.slice(0,90),String(i))));
+      picker.hidden=false;
+      stage(await batch.read(0,signal));
+    });
+  }
   async function openFile(file){
     if(!file)return;
     if(!dlg.open)start();
     await task(async signal=>{
       clear();
-      if(file.size>ArticleIO.limit)throw Error("请选择 128 MB 以内的单个文件。");
+      if(/^report\.json$/i.test(file.name))throw Error("report.json 只有统计，请选择同目录下所有 collection-*.json 分卷。");
+      if(file.size>ArticleIO.maxFile)throw Error("请选择 288 MB 以内的文件。");
       const value=await file.text();signal.throwIfAborted();
       raw.value=rich="";$("articleKind").textContent=file.name;
       accept(value,/\.html?$/i.test(file.name)?"html":"json");
@@ -171,7 +218,7 @@ const ArticlePanel=(()=>{
   }
   on("articleBtn",start);
   on("articleChoose",()=>$("articleFile").click());
-  $("articleFile").onchange=()=>{const f=$("articleFile").files[0];$("articleFile").value="";openFile(f)};
+  $("articleFile").onchange=()=>{const list=Array.from($("articleFile").files);$("articleFile").value="";openFiles(list)};
   raw.oninput=()=>{rich="";clear();$("articleKind").textContent="自动判断 JSON、HTML 和纯文本"};
   raw.onpaste=e=>{
     const html=e.clipboardData.getData("text/html"),text=e.clipboardData.getData("text/plain");
@@ -180,10 +227,33 @@ const ArticlePanel=(()=>{
     $("articleKind").textContent="已保留图文结构，修改文本会切换为纯文字。";
   };
   on("articleParse",()=>task(()=>accept(rich||raw.value,rich?"html":"auto")));
-  $("articlePick").onchange=()=>task(()=>{
-    project=selection=null;$("articleSummary").hidden=true;status.textContent="";
-    stage(multi[Number($("articlePick").value)]);
+  $("articlePick").onchange=()=>task(async signal=>{
+    project=selection=null;$("articleSummary").hidden=true;$("articlePaper").replaceChildren();
+    const index=Number($("articlePick").value);
+    status.textContent="正在载入第 "+(index+1)+" 篇…";
+    const item=volumes?await volumes.read(index,signal):multi[index];
+    signal.throwIfAborted();status.textContent="";stage(item);
   });
+  on("articleRepair",()=>task(async signal=>{
+    if(!selection?.original)return;
+    if(!await WxBrowser.allowImages())throw Error("未授权图床，原文件和已内嵌图片不变。");
+    const original=await WxArchive.repair(selection.original,signal,(i,n)=>{
+      status.textContent="正在补齐本篇图片 "+i+" / "+n+" …";
+    });
+    signal.throwIfAborted();
+    const before=selection.original.images.filter(im=>!im.dataUrl).length;
+    const left=original.images.filter(im=>!im.dataUrl);
+    stage({...selection,original});
+    status.textContent="本篇已补 "+(before-left.length)+" 张。"+(left.length?"仍缺 "+left.length+" 张，"+[...new Set(left.map(im=>im.reason))].join("、")+"。":"")+
+      "切换文章前请点「下载文章 JSON」保存，原分卷不会被覆盖。";
+  }));
+  on("articleStyle",()=>task(()=>{
+    const cap=selection?.layout?.capture;
+    if(!cap)return;
+    previewTemplate({...cap,texts:selection.blocks.filter(b=>b.text).length});
+    $("templateName").value=cap.name;
+    dlg.close();show("captureDialog");$("result").scrollIntoView({block:"nearest"});
+  }));
   on("articleRead",()=>task(async signal=>{
     const id=Number($("articleSource").value);
     clear();raw.value=rich="";
@@ -232,5 +302,5 @@ const ArticlePanel=(()=>{
     importProject(p);
     dlg.close();message("已作为新稿导入，可撤销。原稿的送审链接未变。");
   }));
-  return {openFile,preview(value){start();stage(value)}};
+  return {openFile,openFiles,preview(value){start();stage(value)}};
 })();

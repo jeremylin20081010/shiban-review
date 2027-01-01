@@ -135,18 +135,82 @@ const WxBrowser=(()=>{
     }catch{}
     return "";
   }
+  // WeRead also serves photo posts without #js_content. Read literal data
+  // only. Never run the provider's scripts or insert the description as HTML.
+  function mediaBody(doc){
+    const script=[...doc.querySelectorAll("script")].map(e=>e.textContent).join("\n");
+    const literal=raw=>raw.replace(/\\(?:u([0-9a-f]{4})|x([0-9a-f]{2})|([\\/"'nrt]))/gi,
+      (_,u,x,c)=>c?({n:"\n",r:"\r",t:"\t"}[c]||c):String.fromCharCode(parseInt(u||x,16)))
+      .replace(/&(?:amp|quot|lt|gt|#39);/g,m=>({"&amp;":"&","&quot;":'"',"&lt;":"<","&gt;":">","&#39;":"'"}[m]));
+    const field=pattern=>{
+      const m=pattern.exec(script);
+      return m?literal(m[1]??m[2]??"").trim():"";
+    };
+    const title=field(/\bwindow\.(?:msg_title|title)\s*=\s*(?:window\.title\s*=\s*)?(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/);
+    const video=script.match(/\bvideo_page_info\s*:\s*\{([^{}]{0,30000})\}/)?.[1];
+    if(video&&/\bis_mp_video\s*:\s*['"]?1\b/.test(video)&&/\bvideo_id\s*:\s*["']wxv_\d+['"]/.test(video))
+      throw Object.assign(Error("视频消息，未下载视频正文"),{kind:"video"});
+    if(!/\bwindow\.appmsg_type\s*=\s*['"]?9\b/.test(script))return;
+    const caption=field(/\bwindow\.desc\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/);
+    const start=/(?:^|[,{ \r\n\t])["']?picture_page_info_list["']?\s*:\s*\[/m.exec(script);
+    if(!start)return;
+    const links=new Set();
+    let depth=1,quote="",end=false;
+    const from=start.index+start[0].length;
+    for(let i=from;i<script.length&&i-from<2000000;i++){
+      const c=script[i];
+      if(quote){if(c==="\\")i++;else if(c===quote)quote="";continue}
+      if(c==="'"||c==='"'){quote=c;continue}
+      if(c==="[")depth++;
+      if(c==="]"&&!--depth){
+        const body=script.slice(from,i);
+        for(const m of body.matchAll(/(?:^|[,{ \t\n\r])["']?cdn_url["']?\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/g)){
+          const src=WxArchive.address(literal(m[1]??m[2]));
+          if(!src||new URL(src).origin!=="https://mmbiz.qpic.cn"||links.size>=1000)return;
+          links.add(src);
+        }
+        end=true;break;
+      }
+    }
+    if(!end||!links.size)return;
+    const root=document.createElement("section");
+    for(const line of caption.split(/\r?\n/)){
+      if(!line)continue;
+      const p=document.createElement("p");p.textContent=line;root.append(p);
+    }
+    for(const url of links){
+      const img=document.createElement("img");
+      img.setAttribute("data-src",url);img.style.width="100%";root.append(img);
+    }
+    root.id="js_content";doc.append(root);
+    return {root,title};
+  }
+  function hasBody(root){
+    if(!root)return false;
+    if(root.querySelector('img[src],img[data-src],img[data-original],mp-common-image,svg path,svg rect,svg circle,svg ellipse,svg polygon,svg polyline,svg line,svg image,svg text'))return true;
+    if([root,...root.querySelectorAll('[style],[data-bgsrc],[data-background-image]')].some(e=>
+       /url\(/i.test(e.style?.backgroundImage)||e.hasAttribute("data-bgsrc")||e.hasAttribute("data-background-image")))return true;
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    for(let n=walker.nextNode();n;n=walker.nextNode()){
+      if(n.data.replace(/[\s\u200b\u2060\ufeff]/g,"")&&!n.parentElement?.closest("script,style,noscript,template,form,button"))return true;
+    }
+    return false;
+  }
   function parsePost(raw){
     const tpl=document.createElement("template");
     tpl.innerHTML=raw;
-    const doc=tpl.content,root=doc.querySelector("#js_content")||doc.querySelector(".rich_media_content");
-    if(!root){
+    const doc=tpl.content;
+    let root=doc.querySelector("#js_content")||doc.querySelector(".rich_media_content"),media;
+    if(!hasBody(root)){
       if(/环境异常|验证后|操作频繁|访问过于频繁|安全验证|权限查看|扫码登录|请完成验证/.test(raw))throw limited();
-      throw Error("没有可识别的图文正文");
+      media=mediaBody(doc);
+      if(!media)throw Object.assign(Error("没有可识别的图文正文"),{kind:"missing"});
+      root=media.root;
     }
     const outside=selector=>[...doc.querySelectorAll(selector)].filter(el=>!root.contains(el));
     const value=selector=>outside(selector)[0]?.textContent?.trim()||"";
     const field=name=>outside('meta[property="'+name+'"]')[0]?.getAttribute("content")?.trim()||"";
-    const title=value("#activity-name")||value(".rich_media_title")||field("og:title");
+    const title=value("#activity-name")||value(".rich_media_title")||field("og:title")||media?.title||"";
     const account=value("#js_name")||value(".rich_media_meta_nickname")||field("article:author");
     const addresses=outside('meta[property="og:url"],link[rel="canonical"]')
       .map(node=>W.link(node.getAttribute("content")||node.getAttribute("href"))).filter(Boolean);
@@ -222,7 +286,7 @@ const WxBrowser=(()=>{
         }
       }
     }
-    if(!root.textContent.trim()&&!root.querySelector("img,mp-common-image,svg"))throw Error("没有可归档的正文或图片");
+    if(!hasBody(root))throw Object.assign(Error("没有可归档的正文或图片"),{kind:"missing"});
     root.id="js_content";
     root.style.removeProperty("visibility");root.style.removeProperty("opacity");
     if(root.style.display==="none")root.style.removeProperty("display");
@@ -255,10 +319,12 @@ const WxBrowser=(()=>{
       prepared=prepare(local.reading,meta,local.layout);
     }catch{
       const article=ShibanArticle.fromHtml(body.html,title);
-      if(!article.blocks.length)throw Error("原文没有可编辑的内容");
+      if(!article.blocks.length&&original.images.length){
+        for(const im of original.images)article.blocks.push({type:"image",src:im.src,alt:""});
+      }
       article.author=source.account;
       article.layout={theme:"auto",options:{}};
-      prepared={article,style:"原文已保存 · 仅基础图文可编辑"};
+      prepared={article,style:article.blocks.length?"原文已保存 · 仅基础图文可编辑":"仅原文版 · 无可编辑正文"};
     }
     signal.throwIfAborted();
     const {article,style}=prepared;
@@ -279,7 +345,7 @@ const WxBrowser=(()=>{
         post=parsePost(await client.body(item.rid));
         reader=true;
       }catch(e){
-        if(e.pause||signal.aborted||!item.url||e.message!=="没有可识别的图文正文")throw e;
+        if(e.pause||signal.aborted||!item.url||e.kind!=="missing")throw e;
       }
     }
     if(!post)post=parsePost(await publicHtml(item.url,signal));
@@ -294,7 +360,7 @@ const WxBrowser=(()=>{
     if(!items.length)throw Error("请先读取微信原文。");
     const wrap=(chunks,info)=>new Blob(['{"schema":"shiban.collection","version":1,"report":',JSON.stringify(info),',"articles":[',...chunks,']}'],{type:"application/json;charset=utf-8"});
     const whole=wrap([],report).size;
-    const meta={period:report.period,total:items.length};
+    const meta={period:report.period,total:items.length,batchId:crypto.randomUUID(),failed:report.errors.length};
     const reserve=wrap([],{...meta,part:items.length,success:items.length}).size;
     let bytes=0,parts=[];
     function flush(){
@@ -303,15 +369,91 @@ const WxBrowser=(()=>{
     }
     for(const article of items){
       const blob=new Blob([JSON.stringify(article)]);
-      if(blob.size+reserve>limit)throw Error("一篇原文超过合集容量，请使用单篇导出。");
+      if(blob.size+reserve>ArticleIO.maxFile)throw Error("单篇超过 288 MB，请先分开处理大图。");
       if(bytes+1+blob.size+reserve>limit&&parts.length)flush();
       if(parts.length){parts.push(",");bytes++}
       parts.push(blob);bytes+=blob.size;
     }
     const separate=files.length>0||whole+bytes>limit;
     if(!separate)files.push(wrap(parts,report));
-    else flush();
+    else{
+      flush();
+      report.batchId=meta.batchId;
+      report.parts=files.length;
+    }
     return {files,report,separate};
+  }
+  function volumeText(report,count){
+    const total=Number.isSafeInteger(report?.total)?report.total:count;
+    const part=Number.isSafeInteger(report?.part)?"第 "+report.part+" 卷 · ":"";
+    const failed=report?.errors?.length||report?.failed;
+    return part+"已载入 "+count+" / "+total+" 篇"+(Number.isSafeInteger(failed)&&failed?" · 另有 "+failed+" 篇未归档":"")+
+      (total>count?"。可同时选择所有 collection 分卷查看整批。":"");
+  }
+  // Keep only an index and one parsed part in memory. Old exports have no
+  // batch UUID, so also check period, numbering, totals and article identities.
+  async function openVolumes(files,signal,progress=()=>{}){
+    const entries=[],volumes=new Map(),seen=new Set();
+    let batch,report,active,loaded;
+    async function parse(file){
+      if(file.size>ArticleIO.maxFile)throw Error("单个文件超过 288 MB。");
+      const raw=await file.text();
+      signal.throwIfAborted();
+      return ShibanArticle.parseJSON(raw);
+    }
+    if(!files.length||files.length>1000)throw Error("请一次选择 1 至 1000 份分卷。");
+    for(const [i,file] of files.entries()){
+      signal.throwIfAborted();progress(i+1,files.length);
+      const data=await parse(file);
+      if(/^report\.json$/i.test(file.name)&&!data?.schema){
+        if(report||!Number.isSafeInteger(data?.success)||!data?.period)throw Error("总报告无效或重复。");
+        report=data;continue;
+      }
+      const meta=data?.report,part=meta?.part,rows=data?.articles;
+      if(data?.schema!=="shiban.collection"||data.version!==1||!Array.isArray(rows)||!rows.length||
+         !Number.isSafeInteger(part)||part<1||!Number.isSafeInteger(meta.total)||meta.total<part||
+         meta.success!==rows.length||!meta.period?.start||!meta.period?.end)
+        throw Error("请同时选择同一批导出的 collection-*.json 分卷，可附带 report.json。");
+      W.range(meta.period.start,meta.period.end);
+      batch??=meta;
+      if(meta.period.start!==batch.period.start||meta.period.end!==batch.period.end||
+         meta.total!==batch.total||meta.batchId!==batch.batchId)throw Error("分卷来自不同批次，请重新选择。");
+      if(volumes.has(part))throw Error("重复选择了第 "+part+" 卷。");
+      volumes.set(part,file);
+      for(const [pos,a] of rows.entries()){
+        if(a?.schema!=="shiban.article"||a.version!==1||!Array.isArray(a.blocks)||typeof a.title!=="string"||
+           a.title.length>512||!W.within(W.day(a.source?.date),meta.period))throw Error("第 "+part+" 卷中有无效的文章或日期。");
+        const url=W.link(a.source.url);
+        if(url){
+          const key=W.identity(url);
+          if(seen.has(key))throw Error("分卷包含重复原文，请确认所选文件来自同一批。");
+          seen.add(key);
+        }
+        entries.push({part,pos,title:a.title,date:a.source.date});
+        if(entries.length>batch.total||entries.length>50000)throw Error("篇数与分卷总数不符或文章过多。");
+      }
+    }
+    if(!batch)throw Error("report.json 只有统计，请选择 collection 分卷。");
+    if(report&&(report.success!==batch.total||report.batchId!==batch.batchId||
+       report.period.start!==batch.period.start||report.period.end!==batch.period.end))throw Error("报告和分卷不属于同一批。");
+    entries.sort((a,b)=>a.part-b.part||a.pos-b.pos);
+    if(entries.length===batch.total&&entries.at(-1).part!==volumes.size)throw Error("分卷编号不连续，请核对文件。");
+    const label=volumes.size+" 卷 · "+volumeText({total:batch.total,failed:report?.errors?.length??batch.failed},entries.length);
+    async function read(index,abort){
+      const row=entries[index];
+      if(!row)throw Error("未找到所选文章。");
+      abort.throwIfAborted();
+      if(active!==row.part){
+        active=loaded=null;
+        const raw=await volumes.get(row.part).text();
+        abort.throwIfAborted();
+        loaded=ShibanArticle.parseJSON(raw).articles;active=row.part;
+      }
+      const value=loaded?.[row.pos];
+      if(!value||value.title!==row.title||value.source?.date!==row.date)throw Error("文件内容已变化，请重新选择分卷。");
+      return value;
+    }
+    return {entries,label,read};
   }
   function reopen(raw){
     const value=ShibanArticle.parseJSON(raw);
@@ -330,8 +472,9 @@ const WxBrowser=(()=>{
       const article=ArticleIO.pack(p.doc,cap);
       job.queue.save(article,{account,date,url,...(/^gh_[A-Za-z0-9_-]+$/.test(a.source.accountId)?{accountId:a.source.accountId}:{}),...(temporary?{temporary:true}:{}),style:cap?.tree?"组件与样式":cap?"段落样式":"未提取版式"});
     }
-    job.queue.notes.push("从文件载入已成功保存的文章。原始失败记录与待查范围见原文件。");
+    job.volume=volumeText(value.report,value.articles.length);
+    job.queue.notes.push(job.volume+"。原始失败记录与待查范围见原文件。");
     job.done=true;return job;
   }
-  return {identify,readLayout,archivePage,allowImages,collect,prepare,reopen,collectionFiles};
+  return {identify,readLayout,archivePage,allowImages,collect,prepare,reopen,collectionFiles,volumeText,openVolumes};
 })();

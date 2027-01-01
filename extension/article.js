@@ -17,7 +17,7 @@
   function imageSrc(v) {
     if (typeof v !== "string") return "";
     const s = v.trim();
-    if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-zA-Z0-9+/]+=*$/i.test(s)) return s.replace(/^data:image\/([^;]+);base64,/i,(_,ext)=>"data:image/"+ext.toLowerCase().replace(/^jpg$/,"jpeg")+";base64,");
+    if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-zA-Z0-9+/]+=*$/i.test(s)) return /^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,/.test(s)?s:s.replace(/^data:image\/([^;]+);base64,/i,(_,ext)=>"data:image/"+ext.toLowerCase().replace(/^jpg$/,"jpeg")+";base64,");
     if (s.length > 8192 || !/^(?:https?:)?\/\//i.test(s)) return "";
     try {
       const url = new URL(s.startsWith("//") ? "https:"+s : s);
