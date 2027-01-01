@@ -145,6 +145,14 @@
     const state=$("wxShelfState");
     state.hidden=false;state.textContent="书架可读 · "+books.length+" 个已识别的公众号";
   }
+  function readerLink(entry,label="阅读页"){
+    const href=R.readerUrl(entry);
+    if(!href)return null;
+    const link=document.createElement("a");
+    link.href=href;link.target="_blank";link.rel="noopener noreferrer";
+    link.textContent=label;link.title="仅在你点击时打开对应公众号的微信读书阅读页";
+    return link;
+  }
   // Keep the explicit shelf change out of selection, refresh, start and resume.
   // Scope consent to one named publisher and discard it on any rerender.
   function readerActions(){
@@ -160,13 +168,8 @@
       area.hidden=false;area.append(card);
       if(entry){
         text.textContent=entry.name+" · 已在书架";
-        const href=R.readerUrl(entry);
-        if(href){
-          const link=document.createElement("a");link.href=href;
-          link.textContent="阅读页";link.target="_blank";link.rel="noopener noreferrer";
-          link.title="仅在你点击时打开对应公众号的微信读书阅读页";
-          row.append(link);
-        }
+        const link=readerLink(entry);
+        if(link)row.append(link);
         continue;
       }
       text.textContent=a.name+(shelf?" · 未在书架中找到":" · 尚未核对书架");
@@ -200,7 +203,16 @@
     catch(e){
       const msg=work.signal.aborted?"已暂停，已读文章仍可导出。":e.name==="TypeError"||e.name==="TimeoutError"?"网络或权限异常，请稍后再试。":e.message;
       if(searching)feedback(work.signal.aborted?"已停止读取。":msg,true);
-      else refresh(msg,true);
+      else{
+        refresh(msg,true);
+        // Bind recovery to the paused publisher, even if selections changed.
+        const current=job?.reader?.accounts[job.reader.next];
+        if(e.readerId&&current?.id===e.readerId&&!work.signal.aborted){
+          const entry=shelf?.find(b=>b.id===e.readerId);
+          const link=entry&&readerLink(entry,"打开「"+entry.name+"」阅读页");
+          if(link)$("wxStatus").append(document.createElement("br"),link);
+        }
+      }
     }finally{work=null;controls()}
   }
   function loadShelf(){

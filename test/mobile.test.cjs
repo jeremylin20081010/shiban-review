@@ -278,12 +278,13 @@ async function fixture(makeWriter){
       // Reproduce identifying an unlisted publisher, encountering a
       // permission error, confirming an add, then continuing the same job.
       const lookup=WxBrowser.identify,clientFactory=WxRead.client;
-      let joined=false,adds=0;
+      let joined=false,adds=0,blocked=true;
       const listed={id,name:account,label:"微信读书",readerKey:"sample42"};
       const newShelf=async()=>joined?[listed]:[];
       WxRead.client=()=>({...clientFactory(),shelf:newShelf,
         page:async(book,offset)=>{
           if(!joined)WxRead.response("page",{status:200,code:-2042});
+          if(blocked)throw Object.assign(WxRead.pause("目录 · 服务码 -2041"),{readerId:book});
           return clientFactory().page(book,offset);
         },
         join:async requested=>{check(requested===id,"wrong add");adds++;joined=true;return newShelf()}});
@@ -300,7 +301,12 @@ async function fixture(makeWriter){
       check(adds===1&&$("wxReaderActions").querySelector("a")?.href.endsWith("/reader/sample42")&&
         !$("wxContinue").hidden&&!$("wxReplace").checked,"shelf recovery");
       $("wxContinue").click();await idle();
-      check(adds===1&&$("wxContinue").hidden&&$("wxArticles").options.length===1,"resume after add "+$("wxStatus").textContent);
+      const recovery=$("wxStatus").querySelector("a");
+      check(!($("wxContinue").hidden||$("wxReplace").checked)&&$("wxStatus").textContent.includes("-2041")&&
+        recovery?.href==="https://weread.qq.com/web/mp/reader/sample42"&&recovery.textContent.includes(account)&&
+        recovery.rel.includes("noreferrer")&&$("wxJson").disabled,"missing reader recovery");
+      blocked=false;$("wxContinue").click();await idle();
+      check(!$("wxStatus").querySelector("a")&&adds===1&&$("wxContinue").hidden&&$("wxArticles").options.length===1,"resume after add "+$("wxStatus").textContent);
       WxBrowser.identify=lookup;WxRead.client=clientFactory;
       await WxIndex.clear();
       check(!(await WxIndex.all()).length&&!(await WxIndex.cached({url:items[0]})),"index cleanup");

@@ -156,7 +156,7 @@ test("WeRead: valid shelf and denied catalog are different from expired login, i
     for(const [raw,kind,diagnostic] of [
       [Response.json({data:{errcode:-2042,errmsg:"PRIVATE"}}),"access","-2042"],
       [Response.json({errCode:"-2012",errMsg:"PRIVATE"}),"login","-2012"],
-      [Response.json({errcode:-2041}),"verify","-2041"],
+      [Response.json({errcode:-2041}),"unavailable","-2041"],
       [Response.json({errCode:-1234}),"service","-1234"],
       [new Response("PRIVATE",{status:403}),"access","HTTP 403"],
       [new Response("请完成验证"),"verify","验证"],
@@ -225,8 +225,9 @@ test("WeRead: prefer the exact publisher reading page for both directory and con
   try{
     const links=["/","/web/mp/reader/other","/web/mp/reader/abc123?x=1"];
     global.chrome={tabs:{query:async()=>links.map((path,id)=>({id:id+1,status:"complete",url:R.origin+path}))},
-      scripting:{executeScript:async ({target,args})=>{
+      scripting:{executeScript:async ({target,args,world})=>{
         targets.push(target.tabId);
+        assert.equal(world,targets.length===1?"ISOLATED":"MAIN");
         if(targets.length===1)return [{result:{status:200,data:{books:[{bookId:school.id,title:school.name,readerKey:"abc123"}]}}}];
         assert.equal(args[3],"/web/mp/reader/abc123");
         return [{result:{status:200,data:{reviews:[]},html:"正文"}}];
@@ -235,4 +236,62 @@ test("WeRead: prefer the exact publisher reading page for both directory and con
     await c.shelf();await c.page(school.id,0);await c.body(school.id+"_abc");
     assert.deepEqual(targets,[1,3,3]);
   }finally{global.chrome=prev}
+});
+
+test("WeRead: -2041 pauses once, matching reader is used only when ready, no fallback on refusal",async()=>{
+  const oldChrome=global.chrome,oldLocation=global.location,oldFetch=global.fetch,oldDoc=global.document;
+  const root=R.origin,reader="/web/mp/reader/abc123";
+  const tabs=[{id:1,url:root+"/",status:"complete"},{id:2,url:root+reader+"x",status:"complete"}];
+  const requests=[];
+  let prompt=false,answer=false,switched=false;
+  try{
+    global.document={querySelectorAll:()=>prompt?[{checkVisibility:()=>true,getClientRects:()=>[{}]}]:[]};
+    global.fetch=async(url,opt)=>{
+      requests.push([global.location.pathname,opt.method]);
+      if(url.includes("shelf/sync"))return Response.json({books:[{bookId:school.id,title:school.name,deepLink:"weread://mp?v=abc123&secret=PRIVATE"}]});
+      if(switched)global.location.pathname="/web/mp/reader/different";
+      if(!answer)return Response.json({data:{errcode:"-2041",errmsg:"PRIVATE"}});
+      if(url.includes("mp/content"))return new Response('<div id="js_content">正文</div>');
+      return Response.json({reviews:url.endsWith("offset=0")?[group(school,["item",start])]:[]});
+    };
+    global.chrome={tabs:{query:async()=>tabs},scripting:{executeScript:async({target,func,args,world})=>{
+      const tab=tabs.find(t=>t.id===target.tabId);
+      assert.equal(world,tab.id===3?"MAIN":"ISOLATED");
+      assert.ok([1,3].includes(tab.id));
+      global.location=new URL(tab.url);
+      if(world==="MAIN"){
+        assert.equal(args[3],reader);
+        assert.equal((await func("/mp/shelf/addToShelf",null,school.id,reader)).status,0);
+        assert.equal((await func(R.endpoint("shelf"),null,"",reader)).status,0);
+      }
+      return [{result:await func(...args)}];
+    }}};
+    const client=R.client(new AbortController().signal,undefined,async()=>{});
+    await client.shelf();
+    const job=R.start(period,[school]);
+    const resume=()=>R.run(job,{...options(null),client});
+    await assert.rejects(resume(),e=>e.pause&&e.kind==="unavailable"&&e.readerId===school.id&&
+      /北京大学.*已在书架/.test(e.message)&&/-2041/.test(e.message)&&/未匹配/.test(e.message)&&!/PRIVATE|登录|要求验证/.test(e.message));
+    assert.equal(job.reader.next,0);assert.equal(job.done,false);
+    assert.deepEqual(requests,[["/","GET"],["/","GET"]]);
+    tabs.push({id:3,url:root+reader+"/?x=1#article",status:"loading",active:false});
+    await assert.rejects(resume(),e=>e.kind==="loading");
+    tabs[2].status="complete";prompt=true;
+    await assert.rejects(resume(),e=>e.kind==="verify");
+    assert.equal(requests.length,2);
+    prompt=false;
+    await assert.rejects(resume(),e=>e.kind==="unavailable"&&!e.readerId&&/已匹配/.test(e.message));
+    assert.deepEqual(requests.slice(2),[[reader+"/","GET"]]);
+    await assert.rejects(client.body(school.id+"_item"),e=>e.stage==="正文"&&e.kind==="unavailable"&&/已匹配/.test(e.message));
+    switched=true;answer=true;
+    await assert.rejects(resume(),e=>e.kind==="changed");
+    switched=false;
+    await resume();
+    assert.equal(job.done,true);assert.equal(job.queue.results.length,1);
+    assert.match(await client.body(school.id+"_item"),/正文/);
+    assert.ok(requests.slice(2).every(([path,method])=>path===reader+"/"&&method==="GET"));
+  }finally{
+    global.chrome=oldChrome;global.location=oldLocation;global.fetch=oldFetch;
+    if(oldDoc===undefined)delete global.document;else global.document=oldDoc;
+  }
 });
