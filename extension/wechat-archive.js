@@ -26,6 +26,21 @@ const WxArchive=(()=>{
     if(root.querySelectorAll("*").length>40000)throw Error("正文结构过大");
     return root;
   }
+  // Old templates stored the foreground of the longest run, but a colour
+  // behind just the label lives on a nested span. Read inert markup only.
+  function recoverPaint(original,rows){
+    const unique=new Map();
+    for(const row of rows)unique.set(row.text,unique.has(row.text)?null:row);
+    const root=parse(original.html),found=new Map();
+    for(const el of root.querySelectorAll("span[style],strong[style],b[style],mark[style],em[style]")){
+      const color=sourceColor(el.style?.backgroundColor);
+      if(!color)continue;
+      const row=unique.get(el.textContent.trim());
+      if(!row)continue;
+      found.set(row,found.has(row)&&found.get(row)!==color?"":color);
+    }
+    for(const [row,color] of found)if(color)row.background=color;
+  }
   // Inspect only explicit public article references inside the archived
   // body. The title must also match a dated card before any URL is followed.
   function articleLinks(html){
@@ -335,5 +350,5 @@ const WxArchive=(()=>{
       return {reading,layout};
     }finally{host.remove()}
   }
-  return {capture,repair,measure,build,validate,map,address,summary,hosts,articleLinks};
+  return {capture,repair,measure,build,validate,map,address,summary,hosts,articleLinks,recoverPaint};
 })();

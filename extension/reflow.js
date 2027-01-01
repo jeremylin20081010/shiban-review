@@ -380,8 +380,35 @@ const TemplateTree=(()=>{
     return fixed.flatMap((b,i)=>[b,...(pending.get(i)||[])]);
   }
 
-  function render(doc,theme,parts,inline,interactive){
+  // Reuse slots only if the original sequence is intact. Author and
+  // headline can be synthetic. Number leaves are not editable paragraphs.
+  function archiveBinding(blocks,positions,source){
+    if(!source?.size)return null;
+    const prefix=blocks.length-positions.filter(n=>n.role!=="number").length;
+    if(prefix<0||prefix>2||blocks.slice(0,prefix).some(b=>b.type!=="title"&&!b.byline))return null;
+    const at=new Map(),numbers=new Map(),titles=new Map();
+    let i=prefix,pending=null;
+    for(const n of positions){
+      if(n.role==="number"){
+        if(pending)return null;
+        pending=n;continue;
+      }
+      const b=blocks[i],hit=source.get(b);
+      if((n.role==="image")!==(b.type==="image")||b.byline)return null;
+      if(pending){
+        if(n.role!=="heading"||b.type!=="heading"||!hit?.number)return null;
+        numbers.set(pending,hit.number);
+        titles.set(b,hit.row.text);
+        pending=null;
+      }else if(hit?.number)return null;
+      at.set(n,[i++]);
+    }
+    if(pending||i!==blocks.length)return null;
+    return {prefix,at,numbers,titles,inside:true,number:true,before:new Map(),after:new Map(),inserts:new Map()};
+  }
+  function render(doc,theme,parts,inline,interactive,source){
     const tree=theme.tree,blocks=doc.blocks,plan=layoutPlan(tree,doc.options),split=sections(blocks,plan);
+    const archive=archiveBinding(blocks,plan.get(tree.root),source);
     const color=doc.options.color||theme.color,printed=new Set();
     const attr=i=>interactive?' data-index="'+i+'" tabindex="0"':"";
     const css=(node,extra="")=>{
@@ -467,9 +494,12 @@ const TemplateTree=(()=>{
         if(doc.options.line)local+="line-height:"+doc.options.line+";";
       }
       if(b.size)local+="font-size:"+b.size+"px;";
-      if(b.align)local+="text-align:"+b.align+";";
+      const align=b.align||source?.get(b)?.row.align;
+      if(align)local+="text-align:"+align+";";
+      if(b.color)local+="color:"+b.color+";";
       if(b.bold)local+="font-weight:700;";
-      return "<"+tag+attr(i)+' style="'+css(n,local)+'">'+inline(b)+"</"+tag+">";
+      const text=archive?.titles.has(b)?escapeHTML(archive.titles.get(b)):inline(b);
+      return "<"+tag+attr(i)+' style="'+css(n,local)+'">'+text+"</"+tag+">";
     }
     function binding(ids,positions){
       const at=new Map(),before=new Map(),after=new Map(),inserts=new Map();
@@ -656,9 +686,11 @@ const TemplateTree=(()=>{
       }
       if(n.role==="number"){
         if(index<0||!bind.number)return "";
-        const num=n.num.prefix+(n.num.prefix?" ":"")+String(index+1).padStart(n.num.digits,"0");
+        const original=archive?.numbers.get(n);
+        const num=original?escapeHTML(original.text):n.num.prefix+(n.num.prefix?" ":"")+String(index+1).padStart(n.num.digits,"0");
         const tag=n.tag==="span"?"span":"section";
-        return '<'+tag+' aria-hidden="true" data-proof-label="true" style="'+css(n)+'">'+num+"</"+tag+">";
+        const bold=original?.runs?.length&&original.runs.every(r=>r.weight>=600);
+        return '<'+tag+' aria-hidden="true" data-proof-label="true" style="'+css(n,bold?"font-weight:700;":"")+'">'+num+"</"+tag+">";
       }
       if(n.role){
         const ids=bind.at.get(n)||[];
@@ -702,7 +734,9 @@ const TemplateTree=(()=>{
       return overflow(bind.lead)+nodes.map(n=>emit(n,bind,index,null)).join("")+overflow(bind.tail);
     }
     let html="";
-    if(!plan.variants.length)html=unit([tree.root],split.pre,0);
+    if(archive){
+      html=blocks.slice(0,archive.prefix).map((_,i)=>plain(i)).join("")+emit(tree.root,archive,0,null);
+    }else if(!plan.variants.length)html=unit([tree.root],split.pre,0);
     else{
       const pre=binding(split.pre,plan.pre),post=binding(split.post,plan.post);
       const fixed={};

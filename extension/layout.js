@@ -651,12 +651,92 @@ function renderArticle(doc,theme,interactive=false){
   }
   return renderRaw(doc,theme,interactive);
 }
+// An imported page can have a measured title, an inserted byline and a
+// separate number above a heading. Never zip paragraphs by array index.
+function sourceParagraphs(blocks,rows){
+  const hits=new Map(),indices=new Map();
+  for(const [i,row] of rows.entries()){
+    if(!row.text)continue;
+    if(!indices.has(row.text))indices.set(row.text,[]);
+    indices.get(row.text).push(i);
+  }
+  let cursor=0;
+  for(const b of blocks){
+    if(!b.text||b.byline)continue;
+    const next=(text,after=cursor)=>indices.get(text)?.find(i=>i>=after);
+    const direct=next(b.text);
+    const pair=b.type==="heading"&&b.text.match(/^((?:(?:PART|NO\.)\s*)?\d{1,3}|[一二三四五六七八九十]{1,3})\s+(.+)$/i);
+    const j=pair?indices.get(pair[2])?.find(i=>i>cursor&&rows[i-1].text===pair[1]):undefined;
+    if(j!==undefined&&(direct===undefined||j<direct)){
+      hits.set(b,{row:rows[j],number:rows[j-1]});cursor=j+1;
+    }else if(direct!==undefined){
+      hits.set(b,{row:rows[direct]});cursor=direct+1;
+    }
+  }
+  return hits;
+}
+function sourceRuns(row){
+  let pos=0;
+  if(!row?.runs?.length)return null;
+  for(const r of row.runs){
+    if(r.from!==pos||!Number.isSafeInteger(r.to)||r.to<=pos||r.to>row.text.length)return null;
+    pos=r.to;
+  }
+  return pos===row.text.length?row.runs:null;
+}
+function repairSourceRoles(blocks,rows){
+  const matches=sourceParagraphs(blocks,rows),sizes=new Map();
+  for(const {row} of matches.values()){
+    if(row.role!=="body"||row.text.length<20||["center","right"].includes(row.align))continue;
+    for(const r of sourceRuns(row)||[])if(r.size>=10&&r.size<=40)
+      sizes.set(r.size,(sizes.get(r.size)||0)+r.to-r.from);
+  }
+  const body=[...sizes].sort((a,b)=>b[1]-a[1])[0]?.[0];
+  for(const [i,b] of blocks.entries()){
+    const match=matches.get(b),row=match?.row,runs=sourceRuns(row);
+    if(!runs||match.number)continue;
+    if(b.bold&&runs.some(r=>r.weight>=600)&&runs.some(r=>r.weight>0&&r.weight<600))delete b.bold;
+    // A photo label may be bold, long or have a coloured backing.
+    if(blocks[i-1]?.type!=="image"||!["body","heading","intro"].includes(b.type)||b.listItem||
+      !["body","caption"].includes(row.role)||!["right","center"].includes(row.align)||
+      !runs.every(r=>r.size>0&&r.size<=body*.92))continue;
+    if(row.align==="center"&&row.role!=="caption"&&!row.background&&runs.every(r=>r.weight>=600)&&
+      !/(?:左右|向左|向右|上下)?滑动(?:查看|浏览|阅读)|滑动.*(?:图片|更多)/.test(b.text))continue;
+    b.type="caption";delete b.level;
+  }
+}
+function sourceColor(value){
+  if(typeof value!=="string")return "";
+  if(/^#[a-f\d]{6}$/i.test(value))return value;
+  const rgb=value.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
+  if(!rgb||rgb.slice(1).some(n=>+n>255))return "";
+  return "#"+rgb.slice(1).map(n=>(+n).toString(16).padStart(2,"0")).join("");
+}
+function sourceMarkup(b,row,options,theme){
+  const runs=sourceRuns(row);
+  if(!runs||b.text!==row.text||b.listItem||b.type==="meta")return "";
+  const bg=sourceColor(row.background);
+  const pieces=runs.map(r=>{
+    let color=sourceColor(r.color);
+    if(options.color&&color===theme.color)color=options.color;
+    if(!bg&&b.type==="caption"&&/^#(?:[ef][\da-f]){3}$/i.test(color))color="#666666";
+    let style="";
+    if(!b.color&&color)style+="color:"+color+";";
+    if(!b.bold&&r.weight>=100&&r.weight<=900)style+="font-weight:"+Math.round(r.weight)+";";
+    if(!b.size&&!(b.type==="body"&&options.size)&&r.size>=9&&r.size<=48)style+="font-size:"+r.size+"px;";
+    const text=escapeHTML(row.text.slice(r.from,r.to)).replaceAll("\n","<br>");
+    return style?'<span style="'+escapeHTML(style)+'">'+text+"</span>":text;
+  }).join("");
+  return bg?'<span style="background-color:'+bg+';">'+pieces+"</span>":pieces;
+}
 function renderRaw(doc,theme,interactive=false){
   doc=displayDraft(doc,theme);
   const groups=theme.tree?null:photoGroups(doc.blocks);
   const s=styleMap(theme,doc.options), c=doc.options.color||theme.color,grid=theme.tree||theme.design?new Map():photoRows(doc.blocks,groups);
   const annotation=escapeHTML(s.note.split(";").filter(p=>/^(?:font-size|color|font-family|font-style|font-weight|letter-spacing):/.test(p)).join(";"));
-  const inline=b=>inlineParts(b).map(p=>p.note?'<span style="'+annotation+'">'+escapeHTML(p.text)+'</span>':escapeHTML(p.text)).join("").replaceAll("\n","<br>");
+  const source=doc.original&&doc.options.templateMode==="source"&&!theme.design&&doc.paragraphs?.length
+    ?sourceParagraphs(doc.blocks,doc.paragraphs):null;
+  const inline=b=>sourceMarkup(b,source?.get(b)?.row,doc.options,theme)||inlineParts(b).map(p=>p.note?'<span style="'+annotation+'">'+escapeHTML(p.text)+'</span>':escapeHTML(p.text)).join("").replaceAll("\n","<br>");
   let num=0;
   const attr=i=>interactive?` data-index="${i}" tabindex="0"`:"";
   const parts=doc.blocks.map((b,i)=>{
@@ -684,13 +764,14 @@ function renderRaw(doc,theme,interactive=false){
     if(!theme.design&&!theme.tree&&b.type==="credit"&&prev&&prev.type!=="credit"&&i>doc.blocks.length/2)style+=`margin-top:28px;border-top:1px solid ${palette(c,.2)};padding-top:13px;`;
     if(b.type==="body"&&b.listItem){style+="text-indent:0;";text='<span aria-hidden="true" data-proof-label="true" style="margin-right:8px">•</span>'+text}
     if(b.bold)style+="font-weight:700;";
-    if(b.align)style+="text-align:"+b.align+";";
+    const align=b.align||source?.get(b)?.row.align;
+    if(align)style+="text-align:"+align+";";
     if(b.color)style+="color:"+b.color+";";
     if(b.size)style+="font-size:"+b.size+"px;";
     return `<p${attr(i)} style="overflow-wrap:anywhere;box-sizing:border-box;${escapeHTML(style)}">${text}</p>`;
   });
   if(theme.design)return Design.compose(doc,theme.design,parts,groups);
-  if(theme.tree)return TemplateTree.render(doc,theme,parts,inline,interactive);
+  if(theme.tree)return TemplateTree.render(doc,theme,parts,inline,interactive,source);
   for(const g of groups.list)if(g.images.length>1){
     parts[g.start]='<section style="box-sizing:border-box;max-width:100%;break-inside:avoid;">'+parts[g.start];
     parts[g.end-1]+="</section>";

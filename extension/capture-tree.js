@@ -119,6 +119,8 @@ function captureComponentTree({root,css,samples,byNode,images,elements,coverage,
       if(s.zIndex!=="auto")set("z-index",String(px(s.zIndex,8)));
     }
     if(graphic&&s.transform!=="none")set("transform",inline.transform||s.transform);
+    // Paired label frames often counter-skew the text inside a slanted panel.
+    else if(/^skew[XY]?\(-?(?:[0-9]|[12]\d|30)(?:\.\d+)?deg\)$/i.test(inline.transform))set("transform",inline.transform);
     if(graphic&&s.clipPath?.startsWith("polygon("))set("clip-path",s.clipPath);
     if(s.backgroundImage.includes("url(")||el.dataset?.shibanArt){
       set("background-position",s.backgroundPosition);set("background-repeat",s.backgroundRepeat);set("background-size",s.backgroundSize);

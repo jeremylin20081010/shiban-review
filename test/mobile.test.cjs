@@ -212,6 +212,68 @@ async function fixture(makeWriter){
       let empty=false;
       try{await capturePhoto('<h1 id="activity-name">'+title+'</h1><section id="js_content"><p><br></p></section>')}catch(e){empty=e.kind==="missing"}
       check(empty,"empty shell counted as a successful article");
+      // Old JSON: a white photo label was classified as a heading, a
+      // two-tone paragraph inherited its longest run, and two slots were
+      // combined into one editable numbered heading. Use no external pages.
+      {
+        const label="展厅里的第一束光",normal="展览记录了策展团队连续几个月的工作，观众沿着灯光走进大厅。",
+          mixed="原色文字与重点文字共同组成这段内容。",heading="灯光的故事";
+        const run=(from,to,size=15,weight=400,color="rgb(45, 45, 45)")=>({from,to,size,weight,color});
+        const row=(text,runs,align="left")=>({text,role:"body",runs,align});
+        const labelRow=row(label,[run(0,label.length,12,700,"rgb(255, 255, 255)")],"right");
+        const mixedRow=row(mixed,[run(0,4),run(4,mixed.length,15,700,"rgb(160, 36, 15)")]);
+        const normalRow=row(normal,[run(0,normal.length)]);
+        const rows=[{role:"title",text:"灯光展",runs:[]},labelRow,mixedRow,normalRow,
+          row("07",[run(0,2,16,700)]),row(heading,[run(0,heading.length,16,700,"rgb(255, 255, 255)")],"center")];
+        const leaf=(role,style="")=>({tag:"p",role,style});
+        const frame={assets:[],root:{tag:"section",children:[
+          {tag:"img",role:"image",style:"width:100%;"},
+          leaf("body","color:#fff;font-size:12px;"),leaf("body","font-weight:700;color:#a0240f;"),
+          leaf("body","color:#2d2d2d;"),
+          {tag:"section",children:[{...leaf("number","background-color:#cbab73;"),num:{digits:2}},
+            leaf("heading","color:#fff;background-color:#a0240f;")]}
+        ]}};
+        const legacy={schema:"shiban.article",version:1,title:"灯光展",author:"摄影社",
+          original:{html:'<div id="js_content"><img data-src="'+src+'"><p><span style="background-color:#cbab73"><strong>'+label+'</strong></span></p><p>'+mixed+'</p><p>'+normal+'</p><p>07</p><p>'+heading+'</p></div>',images:archive.images},
+          layout:{options:{templateMode:"source"},paragraphs:rows,capture:{tree:frame,color:"#a0240f",name:"灯光展",styles:{body:"font-size:15px;"}}},
+          blocks:[{type:"image",src},{type:"heading",text:label},{type:"paragraph",bold:true,text:mixed},
+            {type:"paragraph",text:normal},{type:"heading",text:"07  "+heading}]};
+        const first=ArticleIO.decode(legacy);
+        const reparsed=ArticleIO.decode(JSON.parse(await ArticleIO.file(ArticleIO.pack(first.doc,first.theme)).text()));
+        const holder=document.createElement("section");
+        document.body.append(holder);
+        try{
+          for(const [data,width] of [[first,375],[reparsed,650]]){
+            const d=data.doc,t={...data.theme,tree:TemplateTree.sanitize(data.theme.tree)};
+            check(d.blocks[3].type==="caption"&&!d.blocks[4].bold,"legacy roles or bold");
+            holder.style.width=width+"px";
+            holder.innerHTML=renderArticle(d,t,true);
+            const at=i=>holder.querySelector('[data-index="'+i+'"]');
+            check(Array.from(holder.querySelectorAll("[data-index]"),n=>+n.dataset.index).join(",")==="0,1,2,3,4,5,6","misplaced original block");
+            const bg=getComputedStyle(at(3).firstElementChild).backgroundColor;
+            check(bg==="rgb(203, 171, 115)"&&getComputedStyle(at(3)).textAlign==="right"&&at(3).textContent===label,"lost label paint");
+            check(getComputedStyle(at(4).firstElementChild).fontWeight==="400"&&getComputedStyle(at(4).lastElementChild).fontWeight==="700"&&
+              getComputedStyle(at(4).lastElementChild).color==="rgb(160, 36, 15)","mixed range emphasis");
+            check(at(5).textContent===normal&&getComputedStyle(at(5).firstElementChild).color==="rgb(45, 45, 45)"&&at(5).offsetHeight>0,"body invisible");
+            check(at(6).textContent===heading&&holder.querySelector("[data-proof-label]")?.textContent==="07"&&holder.querySelectorAll("[data-proof-label]").length===1,"invented heading number");
+            const visible=holder.textContent;
+            holder.innerHTML=renderArticle(d,t);
+            check(holder.textContent===visible&&!holder.querySelector("[data-index]"),"editable and exported content differ");
+            d.blocks[4].text="新正文 <文本>";
+            holder.innerHTML=renderArticle(d,t,true);
+            check(at(4).textContent===d.blocks[4].text&&!at(4).children.length,"stale original runs after editing");
+          }
+          const fresh=ArticleIO.fromPage({rows,assets:[{at:1,src,w:500,h:300}]});
+          check(fresh.blocks[1].type==="caption"&&!fresh.blocks[2].bold,"capture reintroduced false heading or bold");
+          const modified=ArticleIO.decode(legacy);
+          modified.doc.blocks[3].type="heading";
+          check(ArticleIO.decode(ArticleIO.pack(modified.doc,modified.theme)).doc.blocks[3].type==="heading","manual role lost");
+          const bad=ArticleIO.decode(legacy);
+          bad.doc.paragraphs[2].runs[0].to=900;
+          check(!sourceMarkup(bad.doc.blocks[4],bad.doc.paragraphs[2],{},bad.theme),"invalid range used");
+          check(!sourceColor("rgb(256,0,0)")&&!sourceColor("#aa9911;display:none"),"unsafe inline paint");
+        }finally{holder.remove()}
+      }
       const noLink=page.replace(/<meta property="og:url"[^>]+>/,"");
       await collectPage(noLink);
       check(WxBrowser.reopen(await WxBrowser.collectionFiles(trial).files[0].text()).queue.results.some(v=>v.source.temporary),"WeRead temporary URL");
